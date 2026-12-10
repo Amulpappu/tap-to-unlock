@@ -12,6 +12,11 @@ export const GROUP_PHOTO_URL = "/media/Cyber-B-Group-Photos.png";
  */
 export const VIDEO_URL = "/media/Christmas-Class-Video-TV.mp4";
 
+/**
+ * Seamless looping Christmas tree video played immediately when the class video ends.
+ */
+export const TREE_LOOP_VIDEO_URL = "/media/Christmas-Tree-Loop.mp4";
+
 // ============================================================================
 // BRANDING & TIMING CONSTANTS
 // ============================================================================

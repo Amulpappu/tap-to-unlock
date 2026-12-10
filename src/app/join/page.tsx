@@ -423,6 +423,7 @@ function JoinScreenInner() {
           {isUnlocked && session ? (
             <div className="mt-2 flex-1">
               <UnlockSequence
+                sessionId={session.id}
                 unlockedAt={session.unlocked_at}
                 muted={muted}
                 onToggleMute={() => setMuted((m) => !m)}

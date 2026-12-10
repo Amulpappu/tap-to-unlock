@@ -1,19 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Film, Image as ImageIcon, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import {
   GROUP_PHOTO_URL,
   PHOTO_HOLD_AFTER_REVEAL_MS,
   PIXEL_REVEAL_DURATION_MS,
+  TREE_LOOP_VIDEO_URL,
   VIDEO_URL,
   WATERMARK_SUBTITLE,
   WATERMARK_TITLE,
 } from "@/lib/config";
 import { playUnlockFanfare, triggerVibrate } from "@/lib/audio";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { CelebrationEffects } from "./CelebrationEffects";
 
 interface UnlockSequenceProps {
+  sessionId: string;
   unlockedAt: string | null;
   muted: boolean;
   onToggleMute: () => void;
@@ -21,9 +24,10 @@ interface UnlockSequenceProps {
   onReset?: () => void;
 }
 
-type Stage = "revealing" | "photo_hold" | "video";
+type Stage = "revealing" | "photo_hold" | "video" | "tree_loop";
 
 export function UnlockSequence({
+  sessionId,
   unlockedAt,
   muted,
   onToggleMute,
@@ -39,7 +43,65 @@ export function UnlockSequence({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const loopVideoRef = useRef<HTMLVideoElement | null>(null);
+  const syncChannelRef = useRef<ReturnType<
+    ReturnType<typeof getSupabaseClient>["channel"]
+  > | null>(null);
   const fanfareFiredRef = useRef(false);
+  const switchedToLoopRef = useRef(false);
+
+  const switchToTreeLoop = useCallback((broadcast: boolean) => {
+    if (switchedToLoopRef.current) return;
+    switchedToLoopRef.current = true;
+
+    // Pause class video immediately
+    if (videoRef.current) {
+      videoRef.current.pause();
+    }
+
+    // Ensure preloaded loop video is playing immediately (no fade, no black gap)
+    if (loopVideoRef.current) {
+      loopVideoRef.current.muted = true;
+      loopVideoRef.current.loop = true;
+      loopVideoRef.current.play().catch(() => {});
+    }
+
+    setStage("tree_loop");
+
+    if (broadcast && syncChannelRef.current) {
+      syncChannelRef.current
+        .send({
+          type: "broadcast",
+          event: "tree_loop",
+          payload: { at: Date.now() },
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  // Subscribe to Realtime broadcast channel so host & phones switch to tree loop in sync
+  useEffect(() => {
+    if (!sessionId || !isSupabaseConfigured) return;
+
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      .channel(`unlock-sync:${sessionId}`, {
+        config: {
+          broadcast: { self: false },
+        },
+      })
+      .on("broadcast", { event: "tree_loop" }, () => {
+        switchToTreeLoop(false);
+      })
+      .subscribe();
+
+    syncChannelRef.current = channel;
+
+    return () => {
+      syncChannelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [sessionId, switchToTreeLoop]);
 
   // Fire sound + vibration once on entering unlock sequence
   useEffect(() => {
@@ -65,7 +127,6 @@ export function UnlockSequence({
   // Synchronized timeline driven by unlockedAt timestamp
   useEffect(() => {
     const startMs = unlockedAt ? new Date(unlockedAt).getTime() : Date.now();
-    // Guard against minor client clock skew (don't start negatively or way ahead)
     const now = Date.now();
     const effectiveStart =
       Math.abs(now - startMs) > 60000 ? now : Math.min(startMs, now);
@@ -73,6 +134,8 @@ export function UnlockSequence({
     let rafId = 0;
 
     const tick = () => {
+      if (switchedToLoopRef.current) return;
+
       const elapsed = Math.max(0, Date.now() - effectiveStart);
       const p = Math.min(1, elapsed / PIXEL_REVEAL_DURATION_MS);
       setProgress(p);
@@ -91,9 +154,11 @@ export function UnlockSequence({
             canvas.height = h;
           }
 
-          // Ease-in-out exponential pixel resolution climb: 14px -> full width
           const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-          const sampleW = Math.max(14, Math.round(14 + Math.pow(eased, 2.2) * (w - 14)));
+          const sampleW = Math.max(
+            14,
+            Math.round(14 + Math.pow(eased, 2.2) * (w - 14))
+          );
           const sampleH = Math.max(8, Math.round((sampleW / w) * h));
 
           const offscreen = document.createElement("canvas");
@@ -102,7 +167,6 @@ export function UnlockSequence({
           const offCtx = offscreen.getContext("2d");
 
           if (offCtx) {
-            // Cover-fit image into offscreen canvas
             const imgAspect = img.naturalWidth / img.naturalHeight;
             const boxAspect = w / h;
             let sx = 0;
@@ -145,9 +209,16 @@ export function UnlockSequence({
     return () => cancelAnimationFrame(rafId);
   }, [unlockedAt, photoLoaded]);
 
-  // Auto-play video when stage switches to 'video'
+  // Auto-play class video when stage switches to 'video' and ensure loop video is preloaded
   useEffect(() => {
     if (stage !== "video") return;
+
+    if (loopVideoRef.current) {
+      loopVideoRef.current.muted = true;
+      loopVideoRef.current.preload = "auto";
+      loopVideoRef.current.play().catch(() => {});
+    }
+
     const video = videoRef.current;
     if (!video) return;
 
@@ -157,7 +228,6 @@ export function UnlockSequence({
         await video.play();
         setNeedsUserPlay(false);
       } catch {
-        // Mobile browsers often block unmuted autoplay — retry muted and show unmute pill
         try {
           video.muted = true;
           setVideoMutedFallback(true);
@@ -171,6 +241,21 @@ export function UnlockSequence({
 
     attemptPlay();
   }, [stage, muted]);
+
+  // Guarantee loop video is playing when in tree_loop stage
+  useEffect(() => {
+    if (stage !== "tree_loop") return;
+    if (loopVideoRef.current) {
+      loopVideoRef.current.muted = true;
+      loopVideoRef.current.loop = true;
+      loopVideoRef.current.play().catch(() => {});
+    }
+  }, [stage]);
+
+  const handleClassVideoEnded = () => {
+    // Host broadcasts so all phones switch together; phones also switch immediately locally
+    switchToTreeLoop(isHost);
+  };
 
   const handleManualPlay = async () => {
     const video = videoRef.current;
@@ -200,10 +285,23 @@ export function UnlockSequence({
   };
 
   const blurPx = Math.max(0, Math.round((1 - progress) * 18));
+  const isVideoOrLoop = stage === "video" || stage === "tree_loop";
 
   return (
     <div className="relative w-full">
       <CelebrationEffects active />
+
+      {/* Background preload of the tree loop video even during photo reveal */}
+      {!isVideoOrLoop && (
+        <video
+          src={TREE_LOOP_VIDEO_URL}
+          preload="auto"
+          muted
+          playsInline
+          aria-hidden="true"
+          className="pointer-events-none fixed h-0 w-0 opacity-0"
+        />
+      )}
 
       {/* Top pulsing [ ACCESS GRANTED ] status banner */}
       <div className="access-granted-pulse mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-[#56d364] bg-[#0f2419]/90 px-4 py-3">
@@ -215,12 +313,14 @@ export function UnlockSequence({
               ? `decrypting_group_photo.png (${Math.round(progress * 100)}%)`
               : stage === "photo_hold"
               ? "photo_decrypted.ok :: launching christmas_video.mp4..."
-              : "playing Christmas-Class-Video-TV.mp4"}
+              : stage === "video"
+              ? "playing Christmas-Class-Video-TV.mp4"
+              : "looping Christmas-Tree-Loop.mp4 :: MERRY CHRISTMAS"}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          {stage !== "video" ? (
+          {!isVideoOrLoop ? (
             <button
               type="button"
               onClick={() => setStage("video")}
@@ -229,7 +329,7 @@ export function UnlockSequence({
               <Film className="h-3.5 w-3.5" />
               Skip to Video
             </button>
-          ) : (
+          ) : stage === "video" ? (
             <button
               type="button"
               onClick={() => {
@@ -241,7 +341,7 @@ export function UnlockSequence({
               <ImageIcon className="h-3.5 w-3.5" />
               View Photo
             </button>
-          )}
+          ) : null}
 
           {isHost && onReset && (
             <button
@@ -257,10 +357,9 @@ export function UnlockSequence({
       </div>
 
       {/* Stage 1 & 2: Pixel Reveal Group Photo + Watermark */}
-      {stage !== "video" && (
-        <div className="terminal-panel relative overflow-hidden rounded-xl border-[#3fb950]/40">
+      {!isVideoOrLoop && (
+        <div className="cmd-subpanel relative overflow-hidden rounded-xl border-[#3fb950]/40">
           <div className="relative aspect-[16/10] w-full bg-[#070d11] sm:aspect-[16/9]">
-            {/* Sharp underlying image (with CSS blur fallback during reveal) */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={GROUP_PHOTO_URL}
@@ -271,7 +370,6 @@ export function UnlockSequence({
               }}
             />
 
-            {/* Pixelated canvas overlay during reveal */}
             {stage === "revealing" && photoLoaded && (
               <canvas
                 ref={canvasRef}
@@ -315,8 +413,7 @@ export function UnlockSequence({
             </div>
           </div>
 
-          {/* Pixel reveal progress bar */}
-          <div className="h-1.5 w-full bg-[#0b141a]">
+          <div className="h-1.5 w-full bg-[#0d1117]">
             <div
               className="h-full bg-gradient-to-r from-[#ff7b72] via-[#f0b429] to-[#3fb950] transition-all duration-100"
               style={{ width: `${Math.round(progress * 100)}%` }}
@@ -325,10 +422,23 @@ export function UnlockSequence({
         </div>
       )}
 
-      {/* Stage 3: Christmas Class Video */}
-      {stage === "video" && (
-        <div className="terminal-panel relative overflow-hidden rounded-xl border-[#3fb950]/45">
+      {/* Stage 3 & 4: Class Video -> Instant Seamless Switch (No Fade, No Black Gap) to Looping Christmas Tree */}
+      {isVideoOrLoop && (
+        <div className="cmd-subpanel relative overflow-hidden rounded-xl border-[#3fb950]/45">
           <div className="relative aspect-video w-full bg-black">
+            {/* Preloaded & running underneath so switching on "ended" has zero black gap and zero fade */}
+            <video
+              ref={loopVideoRef}
+              src={TREE_LOOP_VIDEO_URL}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="auto"
+              className="absolute inset-0 z-0 h-full w-full object-cover"
+            />
+
+            {/* Main Christmas Class Video stacked on top; instantly hidden on ended */}
             <video
               ref={videoRef}
               src={VIDEO_URL}
@@ -336,11 +446,16 @@ export function UnlockSequence({
               controls
               autoPlay
               muted={muted || videoMutedFallback}
-              className="h-full w-full object-contain"
+              onEnded={handleClassVideoEnded}
+              className={
+                stage === "video"
+                  ? "relative z-10 h-full w-full bg-black object-contain"
+                  : "hidden"
+              }
             />
 
-            {/* Subtle top-right watermark over video */}
-            <div className="pointer-events-none absolute right-3 top-3 rounded bg-black/45 px-2.5 py-1 text-right backdrop-blur-xs">
+            {/* Subtle top-right watermark */}
+            <div className="pointer-events-none absolute right-3 top-3 z-20 rounded bg-black/45 px-2.5 py-1 text-right backdrop-blur-xs">
               <p className="text-[10px] font-bold tracking-[0.18em] text-white/75 sm:text-xs">
                 {WATERMARK_TITLE}
               </p>
@@ -349,13 +464,13 @@ export function UnlockSequence({
               </p>
             </div>
 
-            {/* If mobile browser blocked autoplay completely */}
-            {needsUserPlay && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/70 backdrop-blur-xs">
+            {/* If mobile browser blocked autoplay on class video */}
+            {stage === "video" && needsUserPlay && (
+              <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 backdrop-blur-xs">
                 <button
                   type="button"
                   onClick={handleManualPlay}
-                  className="inline-flex items-center gap-3 rounded-xl border-2 border-[#ff7b72] bg-[#ff7b72] px-6 py-4 text-base font-extrabold text-[#0b141a] shadow-[0_0_30px_rgba(255,123,114,0.6)] transition hover:scale-105"
+                  className="inline-flex items-center gap-3 rounded-xl border-2 border-[#ff7b72] bg-[#ff7b72] px-6 py-4 text-base font-extrabold text-[#0d1117] shadow-[0_0_30px_rgba(255,123,114,0.6)] transition hover:scale-105"
                 >
                   <Play className="h-5 w-5 fill-current" />
                   PLAY CHRISTMAS VIDEO
@@ -363,12 +478,12 @@ export function UnlockSequence({
               </div>
             )}
 
-            {/* If video had to start muted due to browser autoplay rules */}
-            {!needsUserPlay && (videoMutedFallback || muted) && (
+            {/* If class video started muted due to browser autoplay policy */}
+            {stage === "video" && !needsUserPlay && (videoMutedFallback || muted) && (
               <button
                 type="button"
                 onClick={handleUnmuteVideo}
-                className="absolute bottom-14 right-3 inline-flex items-center gap-1.5 rounded-full border border-[#3fb950]/60 bg-black/80 px-3.5 py-1.5 text-xs font-bold text-[#56d364] shadow-lg backdrop-blur-sm transition hover:bg-[#3fb950] hover:text-[#0b141a]"
+                className="absolute bottom-14 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#3fb950]/60 bg-black/80 px-3.5 py-1.5 text-xs font-bold text-[#56d364] shadow-lg backdrop-blur-sm transition hover:bg-[#3fb950] hover:text-[#0d1117]"
               >
                 {muted ? (
                   <VolumeX className="h-3.5 w-3.5" />
