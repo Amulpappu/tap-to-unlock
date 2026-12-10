@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+:root {
+  --bg-terminal: #0b141a;
+  --bg-panel: #0f1b22;
+  --bg-panel-alt: #13222b;
+  --border-terminal: #1e3440;
+  --text-primary: #e6edf3;
+  --text-muted: #7d96a6;
+  --accent-green: #3fb950;
+  --accent-green-bright: #56d364;
+  --accent-coral: #ff7b72;
+  --accent-gold: #f0b429;
+  --accent-cyan: #58d1eb;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-terminal);
+    color: var(--text-primary);
+    font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
+      Monaco, Consolas, monospace;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+}
+
+.retro-title {
+  color: var(--accent-coral);
+  text-shadow:
+    3px 3px 0 #050a0e,
+    6px 6px 0 rgba(0, 0, 0, 0.72),
+    0 0 28px rgba(255, 123, 114, 0.28);
+  letter-spacing: 0.06em;
+}
+
+@keyframes cursorBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.cursor-blink {
+  animation: cursorBlink 1s steps(1, end) infinite;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+
+.unlock-pulse {
+  animation: pulseRing 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+@keyframes snowFall {
+  0% {
+    transform: translateY(-10vh) translateX(0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(105vh) translateX(24px);
+    opacity: 0;
+  }
+}
+
+.snowflake {
+  animation-name: snowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.terminal-panel {
+  background: rgba(15, 27, 34, 0.84);
+  border: 1px solid rgba(63, 185, 80, 0.22);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 16px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}

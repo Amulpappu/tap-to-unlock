@@ -1,0 +1,33 @@
+# MERRY CHRISTMAS — Tap-to-Unlock Group Reveal
+
+Real-time synchronized group photo pixel-reveal & Christmas class video web app built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Supabase Realtime** for **RATHINAM — B.E. CSE (Cyber Security) - B**.
+
+## Screens
+- `/host` — Big screen / TV controller with large QR code, short room code, required-phone stepper, **FILL** & **COUNTDOWN** unlock modes, live joined/tapped counters, and Reset button.
+- `/join` — Mobile-first student screen with optional nickname, giant **TAP TO UNLOCK** / **HOLD TO UNLOCK** button, live status, haptic vibration + sound effects, and synced unlock reveal.
+
+## 1. Swap Your Group Photo & Video
+Open `src/lib/config.ts` and replace the two placeholder constants at the top:
+- `GROUP_PHOTO_URL` — your class group photo URL (or `/media/group-photo.png` placed in `public/media/`)
+- `VIDEO_URL` — your Christmas class MP4 URL (Supabase Storage, Cloudflare R2, Vercel Blob, or `/media/christmas-class-video.mp4` placed in `public/media/`)
+
+## 2. Set Up Supabase
+1. Create a Supabase project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor** and run the full script in `supabase/schema.sql`. This creates `sessions` and `participants`, sets `replica identity full`, enables **Supabase Realtime** for both tables, and adds classroom RLS policies.
+3. Copy `.env.local.example` to `.env.local` and fill in:
+   ```env
+   NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
+   ```
+
+## 3. Run Locally
+```bash
+npm install
+npm run dev
+```
+Open `http://localhost:3000/host` on your laptop/TV and scan the QR code (or open `http://localhost:3000/join` in another tab/phone on the same network).
+
+## 4. Deploy to Vercel
+1. Push the `tap-to-unlock` folder to a GitHub repository (or deploy directly with `npx vercel`).
+2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in **Vercel → Project Settings → Environment Variables**.
+3. Deploy! The QR code on `/host` automatically uses your live Vercel URL.
