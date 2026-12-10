@@ -22,7 +22,7 @@ export function getSupabaseClient(): SupabaseClient {
       {
         realtime: {
           params: {
-            eventsPerSecond: 20,
+            eventsPerSecond: 10,
           },
         },
       }

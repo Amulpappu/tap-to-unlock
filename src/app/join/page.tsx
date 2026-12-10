@@ -1,24 +1,18 @@
 "use client";
 
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Fingerprint, Lock, LogOut, Unlock } from "lucide-react";
 import { AsciiHeader, BootSequence } from "@/components/AsciiBanner";
 import { BinaryRain } from "@/components/BinaryRain";
+import { CelebrationEffects } from "@/components/CelebrationEffects";
 import { CodeChristmasTree } from "@/components/CodeChristmasTree";
 import { SetupBanner } from "@/components/SetupBanner";
 import { TerminalShell } from "@/components/TerminalShell";
-import { UnlockSequence } from "@/components/UnlockSequence";
 import {
   playCountdownTick,
   playTapBeep,
+  playUnlockFanfare,
   primeAudio,
   triggerVibrate,
 } from "@/lib/audio";
@@ -33,6 +27,12 @@ interface StoredJoin {
   nickname: string;
 }
 
+interface CountsBroadcast {
+  joined: number;
+  tapped: number;
+  required: number;
+}
+
 function JoinScreenInner() {
   const searchParams = useSearchParams();
   const initialCode = (searchParams.get("code") ?? "").toUpperCase().trim();
@@ -45,16 +45,38 @@ function JoinScreenInner() {
 
   const [session, setSession] = useState<SessionRow | null>(null);
   const [participant, setParticipant] = useState<ParticipantRow | null>(null);
-  const [participants, setParticipants] = useState<ParticipantRow[]>([]);
+  const [counts, setCounts] = useState<CountsBroadcast>({
+    joined: 1,
+    tapped: 0,
+    required: 1,
+  });
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [isHolding, setIsHolding] = useState(false);
 
   const lastTickRef = useRef<number | null>(null);
   const participantIdRef = useRef<string | null>(null);
+  const unlockCuePlayedRef = useRef(false);
 
   useEffect(() => {
     participantIdRef.current = participant?.id ?? null;
   }, [participant?.id]);
+
+  // Fire sound + vibration once when session unlocks; reset flags when host resets to lobby
+  useEffect(() => {
+    if (session?.status === "unlocked") {
+      if (!unlockCuePlayedRef.current) {
+        unlockCuePlayedRef.current = true;
+        playUnlockFanfare(muted);
+        triggerVibrate([100, 60, 140, 60, 260]);
+      }
+    } else {
+      unlockCuePlayedRef.current = false;
+      if (session?.status === "lobby") {
+        setIsHolding(false);
+        setParticipant((prev) => (prev ? { ...prev, tapped: false } : prev));
+      }
+    }
+  }, [session?.status, muted]);
 
   // Restore session if the phone refreshed in the same room
   useEffect(() => {
@@ -112,8 +134,13 @@ function JoinScreenInner() {
         }
 
         if (!cancelled && activeParticipant) {
-          setSession(sessionData as SessionRow);
+          const s = sessionData as SessionRow;
+          setSession(s);
           setParticipant(activeParticipant);
+          setCounts((prev) => ({
+            ...prev,
+            required: s.required_phones,
+          }));
         }
       } catch {
         sessionStorage.removeItem(JOIN_STORAGE_KEY);
@@ -126,7 +153,7 @@ function JoinScreenInner() {
     };
   }, [initialCode]);
 
-  // Handle tab close / navigation away with sendBeacon so count stays accurate
+  // Handle tab close / navigation away with sendBeacon so host count stays accurate
   useEffect(() => {
     const handleLeaveBeacon = () => {
       const pid = participantIdRef.current;
@@ -149,7 +176,10 @@ function JoinScreenInner() {
     };
   }, []);
 
-  // Subscribe to Realtime updates + Presence while joined
+  // Scale-safe Realtime subscription for 60 phones:
+  // - ONLY listens to postgres_changes on this ONE sessions row (no participants subscription!)
+  // - Listens to throttled "counts" broadcasts from the host
+  // - Tracks its own presence key without subscribing to presence sync events
   useEffect(() => {
     if (!session?.id || !participant?.id || !isSupabaseConfigured) return;
 
@@ -157,27 +187,25 @@ function JoinScreenInner() {
     const sessionId = session.id;
     const myId = participant.id;
 
-    const syncAll = async () => {
-      const [{ data: sData }, { data: pRows }] = await Promise.all([
+    const syncOwnState = async () => {
+      const [{ data: sData }, { data: meData }] = await Promise.all([
         supabase.from("sessions").select("*").eq("id", sessionId).maybeSingle(),
-        supabase
-          .from("participants")
-          .select("*")
-          .eq("session_id", sessionId)
-          .order("joined_at", { ascending: true }),
+        supabase.from("participants").select("*").eq("id", myId).maybeSingle(),
       ]);
-      if (sData) setSession(sData as SessionRow);
-      if (pRows) {
-        const list = pRows as ParticipantRow[];
-        setParticipants(list);
-        const me = list.find((p) => p.id === myId);
-        if (me) setParticipant(me);
+      if (sData) {
+        const s = sData as SessionRow;
+        setSession(s);
+        setCounts((prev) => ({ ...prev, required: s.required_phones }));
+      }
+      if (meData) {
+        setParticipant(meData as ParticipantRow);
       }
     };
 
     const channel = supabase
       .channel(`host-room:${sessionId}`, {
         config: {
+          broadcast: { self: false },
           presence: {
             key: myId,
           },
@@ -192,54 +220,39 @@ function JoinScreenInner() {
           filter: `id=eq.${sessionId}`,
         },
         (payload) => {
-          setSession(payload.new as SessionRow);
+          const updated = payload.new as SessionRow;
+          setSession(updated);
+          setCounts((prev) => ({
+            ...prev,
+            required: updated.required_phones,
+          }));
         }
       )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "participants",
-          filter: `session_id=eq.${sessionId}`,
-        },
-        (payload) => {
-          if (payload.eventType === "INSERT") {
-            const row = payload.new as ParticipantRow;
-            setParticipants((prev) =>
-              prev.some((p) => p.id === row.id) ? prev : [...prev, row]
-            );
-          } else if (payload.eventType === "UPDATE") {
-            const row = payload.new as ParticipantRow;
-            setParticipants((prev) =>
-              prev.map((p) => (p.id === row.id ? row : p))
-            );
-            if (row.id === myId) {
-              setParticipant(row);
-            }
-          } else if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as Partial<ParticipantRow>;
-            if (oldRow?.id) {
-              setParticipants((prev) => prev.filter((p) => p.id !== oldRow.id));
-            } else {
-              syncAll();
-            }
-          }
+      .on("broadcast", { event: "counts" }, ({ payload }) => {
+        const data = payload as Partial<CountsBroadcast>;
+        if (
+          typeof data?.joined === "number" &&
+          typeof data?.tapped === "number" &&
+          typeof data?.required === "number"
+        ) {
+          setCounts({
+            joined: data.joined,
+            tapped: data.tapped,
+            required: data.required,
+          });
         }
-      )
+      })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
           await channel.track({
             participant_id: myId,
-            nickname: participant.nickname,
           });
-          syncAll();
         }
       });
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        syncAll();
+        syncOwnState();
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
@@ -248,7 +261,7 @@ function JoinScreenInner() {
       document.removeEventListener("visibilitychange", handleVisibility);
       supabase.removeChannel(channel);
     };
-  }, [session?.id, participant?.id, participant?.nickname]);
+  }, [session?.id, participant?.id]);
 
   // Countdown tick timer on phone
   useEffect(() => {
@@ -330,6 +343,7 @@ function JoinScreenInner() {
       return;
     }
 
+    const s = sessionData as SessionRow;
     const p = created as ParticipantRow;
     sessionStorage.setItem(
       JOIN_STORAGE_KEY,
@@ -340,8 +354,13 @@ function JoinScreenInner() {
       })
     );
 
-    setSession(sessionData as SessionRow);
+    setSession(s);
     setParticipant(p);
+    setCounts({
+      joined: 1,
+      tapped: 0,
+      required: s.required_phones,
+    });
     playTapBeep(muted, true);
     triggerVibrate(40);
     setJoining(false);
@@ -353,10 +372,6 @@ function JoinScreenInner() {
       primeAudio();
 
       setParticipant((prev) => (prev ? { ...prev, tapped: nextTapped } : prev));
-      setParticipants((prev) =>
-        prev.map((p) => (p.id === participant.id ? { ...p, tapped: nextTapped } : p))
-      );
-
       playTapBeep(muted, nextTapped);
       triggerVibrate(nextTapped ? 55 : 20);
 
@@ -377,24 +392,19 @@ function JoinScreenInner() {
     sessionStorage.removeItem(JOIN_STORAGE_KEY);
     setParticipant(null);
     setSession(null);
-    setParticipants([]);
     setIsHolding(false);
   };
 
-  const joinedCount = participants.length;
-  const tappedCount = useMemo(
-    () => participants.filter((p) => p.tapped).length,
-    [participants]
-  );
-
-  const requiredPhones = session?.required_phones ?? 1;
+  const joinedCount = counts.joined;
+  const tappedCount = counts.tapped;
+  const requiredPhones = session?.required_phones ?? counts.required ?? 1;
   const remainingNeeded = Math.max(0, requiredPhones - tappedCount);
   const isArmed = session?.status === "armed";
   const isUnlocked = session?.status === "unlocked";
   const isCountdownMode = session?.mode === "countdown";
 
   return (
-    <div className="relative min-h-dvh bg-[#0d1117]">
+    <div className="relative h-dvh w-screen overflow-hidden bg-[#0d1117]">
       <BinaryRain />
 
       <TerminalShell
@@ -413,21 +423,30 @@ function JoinScreenInner() {
           )
         }
       >
-        <div className="flex flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           {!isSupabaseConfigured && <SetupBanner />}
 
           <BootSequence compact />
           <AsciiHeader compact />
 
-          {/* STAGE A: UNLOCKED — Synced Pixel Reveal + Video */}
+          {/* STAGE A: UNLOCKED — Lightweight Terminal Celebration (NO photos/videos loaded on phones!) */}
           {isUnlocked && session ? (
-            <div className="mt-2 flex-1">
-              <UnlockSequence
-                sessionId={session.id}
-                unlockedAt={session.unlocked_at}
-                muted={muted}
-                onToggleMute={() => setMuted((m) => !m)}
-              />
+            <div className="relative flex flex-1 flex-col items-center justify-center gap-5 px-2 text-center">
+              <CelebrationEffects active />
+
+              <div className="access-granted-pulse w-full max-w-md rounded-xl border-2 border-[#56d364] bg-[#0f2419]/90 px-5 py-6">
+                <p className="text-lg font-extrabold tracking-wider text-[#56d364] sm:text-2xl">
+                  [ ACCESS GRANTED ] — LOOK AT THE TV 📺
+                </p>
+                <p className="mt-3 text-xs text-[#79c0ff] sm:text-sm">
+                  // synchronized reveal playing on the big screen
+                </p>
+                <p className="mt-1.5 text-[11px] text-[#6e7681]">
+                  [ OK ] festive.payload executed :: MERRY CHRISTMAS 🎄
+                </p>
+              </div>
+
+              <CodeChristmasTree unlocked compact />
             </div>
           ) : !participant || !session ? (
             /* STAGE B: NICKNAME + ROOM CODE FORM */
@@ -672,7 +691,7 @@ export default function JoinPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-dvh items-center justify-center bg-[#0d1117] font-mono text-sm text-[#56d364]">
+        <div className="flex h-dvh w-screen items-center justify-center bg-[#0d1117] font-mono text-sm text-[#56d364]">
           $ loading join terminal...
         </div>
       }

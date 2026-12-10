@@ -12,11 +12,10 @@ import {
   WATERMARK_TITLE,
 } from "@/lib/config";
 import { playUnlockFanfare, triggerVibrate } from "@/lib/audio";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { CelebrationEffects } from "./CelebrationEffects";
 
 interface UnlockSequenceProps {
-  sessionId: string;
+  sessionId?: string;
   unlockedAt: string | null;
   muted: boolean;
   onToggleMute: () => void;
@@ -26,16 +25,10 @@ interface UnlockSequenceProps {
 
 type Stage = "revealing" | "photo_hold" | "video" | "tree_loop";
 
-interface SyncPayload {
-  stage: Stage;
-  photoIndex: number;
-}
-
 const PHOTO_SLOT_MS = PIXEL_REVEAL_DURATION_MS + PHOTO_HOLD_AFTER_REVEAL_MS;
 const IDLE_HIDE_MS = 3000;
 
 export function UnlockSequence({
-  sessionId,
   unlockedAt,
   muted,
   onToggleMute,
@@ -54,9 +47,6 @@ export function UnlockSequence({
   const imgsRef = useRef<Record<number, HTMLImageElement>>({});
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const loopVideoRef = useRef<HTMLVideoElement | null>(null);
-  const syncChannelRef = useRef<ReturnType<
-    ReturnType<typeof getSupabaseClient>["channel"]
-  > | null>(null);
   const fanfareFiredRef = useRef(false);
   const stageStartRef = useRef<number>(Date.now());
   const idleTimerRef = useRef<number | null>(null);
@@ -86,19 +76,8 @@ export function UnlockSequence({
     };
   }, [bumpActivity]);
 
-  const broadcastStage = useCallback((nextStage: Stage, nextPhotoIndex: number) => {
-    if (!syncChannelRef.current) return;
-    syncChannelRef.current
-      .send({
-        type: "broadcast",
-        event: "stage_sync",
-        payload: { stage: nextStage, photoIndex: nextPhotoIndex } satisfies SyncPayload,
-      })
-      .catch(() => {});
-  }, []);
-
   const transitionTo = useCallback(
-    (nextStage: Stage, nextPhotoIndex: number, shouldBroadcast: boolean) => {
+    (nextStage: Stage, nextPhotoIndex: number) => {
       if (nextStage === "tree_loop") {
         if (videoRef.current) {
           videoRef.current.pause();
@@ -114,43 +93,9 @@ export function UnlockSequence({
       setPhotoIndex(nextPhotoIndex);
       setStage(nextStage);
       setProgress(nextStage === "revealing" ? 0 : 1);
-
-      if (shouldBroadcast) {
-        broadcastStage(nextStage, nextPhotoIndex);
-      }
     },
-    [broadcastStage]
+    []
   );
-
-  // Subscribe to Realtime broadcast channel so host & phones stay synced on every photo & video step
-  useEffect(() => {
-    if (!sessionId || !isSupabaseConfigured) return;
-
-    const supabase = getSupabaseClient();
-    const channel = supabase
-      .channel(`unlock-sync:${sessionId}`, {
-        config: {
-          broadcast: { self: false },
-        },
-      })
-      .on("broadcast", { event: "stage_sync" }, ({ payload }) => {
-        const data = payload as Partial<SyncPayload>;
-        if (!data?.stage) return;
-        const idx = typeof data.photoIndex === "number" ? data.photoIndex : 0;
-        transitionTo(data.stage, idx, false);
-      })
-      .on("broadcast", { event: "tree_loop" }, () => {
-        transitionTo("tree_loop", REVEAL_PHOTOS.length - 1, false);
-      })
-      .subscribe();
-
-    syncChannelRef.current = channel;
-
-    return () => {
-      syncChannelRef.current = null;
-      supabase.removeChannel(channel);
-    };
-  }, [sessionId, transitionTo]);
 
   // Fire sound + vibration once on entering unlock sequence
   useEffect(() => {
@@ -291,9 +236,9 @@ export function UnlockSequence({
       } else if (stage === "photo_hold") {
         if (elapsed >= PHOTO_HOLD_AFTER_REVEAL_MS) {
           if (photoIndex + 1 < REVEAL_PHOTOS.length) {
-            transitionTo("revealing", photoIndex + 1, isHost);
+            transitionTo("revealing", photoIndex + 1);
           } else {
-            transitionTo("video", photoIndex, isHost);
+            transitionTo("video", photoIndex);
           }
           return;
         }
@@ -303,7 +248,7 @@ export function UnlockSequence({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [stage, photoIndex, loadedPhotos, isHost, transitionTo]);
+  }, [stage, photoIndex, loadedPhotos, transitionTo]);
 
   // Auto-play class video when stage switches to 'video' and ensure loop video is preloaded
   useEffect(() => {
@@ -352,15 +297,15 @@ export function UnlockSequence({
     bumpActivity();
     if (stage === "revealing" || stage === "photo_hold") {
       if (photoIndex + 1 < REVEAL_PHOTOS.length) {
-        transitionTo("revealing", photoIndex + 1, isHost);
+        transitionTo("revealing", photoIndex + 1);
       } else {
-        transitionTo("video", photoIndex, isHost);
+        transitionTo("video", photoIndex);
       }
     }
   };
 
   const handleClassVideoEnded = () => {
-    transitionTo("tree_loop", REVEAL_PHOTOS.length - 1, isHost);
+    transitionTo("tree_loop", REVEAL_PHOTOS.length - 1);
   };
 
   const handleManualPlay = async () => {

@@ -58,6 +58,12 @@ export default function HostPage() {
   const pruneTimersRef = useRef<Map<string, number>>(new Map());
   const unlockingRef = useRef(false);
   const countdownUpdatingRef = useRef(false);
+  const roomChannelRef = useRef<ReturnType<
+    ReturnType<typeof getSupabaseClient>["channel"]
+  > | null>(null);
+  const lastBroadcastAtRef = useRef<number>(0);
+  const pendingBroadcastTimerRef = useRef<number | null>(null);
+  const latestCountsRef = useRef({ joined: 0, tapped: 0, required: 6 });
 
   // Resolve QR origin: in production always use window.location.origin;
   // in development, swap localhost/127.0.0.1 with the laptop's LAN Wi-Fi IP.
@@ -194,6 +200,7 @@ export default function HostPage() {
     const channel = supabase
       .channel(`host-room:${sessionId}`, {
         config: {
+          broadcast: { self: false },
           presence: {
             key: `host-${sessionId}`,
           },
@@ -276,14 +283,20 @@ export default function HostPage() {
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
+          roomChannelRef.current = channel;
           await channel.track({ role: "host" });
-          refetchParticipants();
+          await refetchParticipants();
         }
       });
 
     const timersMap = pruneTimersRef.current;
 
     return () => {
+      roomChannelRef.current = null;
+      if (pendingBroadcastTimerRef.current !== null) {
+        window.clearTimeout(pendingBroadcastTimerRef.current);
+        pendingBroadcastTimerRef.current = null;
+      }
       timersMap.forEach((timerId) => window.clearTimeout(timerId));
       timersMap.clear();
       supabase.removeChannel(channel);
@@ -295,6 +308,43 @@ export default function HostPage() {
     () => participants.filter((p) => p.tapped).length,
     [participants]
   );
+
+  // Throttled broadcast (at most once every 500ms) of { joined, tapped, required } to all phones
+  useEffect(() => {
+    if (!session?.id || !isSupabaseConfigured) return;
+
+    const payload = {
+      joined: joinedCount,
+      tapped: tappedCount,
+      required: Math.min(MAX_PHONES, Math.max(1, session.required_phones)),
+    };
+    latestCountsRef.current = payload;
+
+    const sendNow = () => {
+      const ch = roomChannelRef.current;
+      if (!ch) return;
+      lastBroadcastAtRef.current = Date.now();
+      ch.send({
+        type: "broadcast",
+        event: "counts",
+        payload: latestCountsRef.current,
+      }).catch(() => {});
+    };
+
+    const elapsed = Date.now() - lastBroadcastAtRef.current;
+    if (elapsed >= 500) {
+      if (pendingBroadcastTimerRef.current !== null) {
+        window.clearTimeout(pendingBroadcastTimerRef.current);
+        pendingBroadcastTimerRef.current = null;
+      }
+      sendNow();
+    } else if (pendingBroadcastTimerRef.current === null) {
+      pendingBroadcastTimerRef.current = window.setTimeout(() => {
+        pendingBroadcastTimerRef.current = null;
+        sendNow();
+      }, 500 - elapsed);
+    }
+  }, [session?.id, session?.required_phones, joinedCount, tappedCount]);
 
   // Trigger unlock or manage countdown when session is ARMED
   useEffect(() => {
