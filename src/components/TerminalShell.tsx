@@ -139,24 +139,24 @@ export function TerminalShell({
           </div>
         </header>
 
-        {/* Terminal Session Body — uses all remaining height */}
-        <main className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto px-4 py-3 sm:px-6 sm:py-4 lg:overflow-hidden lg:px-8 lg:py-4">
+        {/* Terminal Session Body — uses all remaining height, never overlaps footer */}
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6 sm:py-4 lg:overflow-hidden lg:px-8 lg:py-4">
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-
-          {/* Bottom Prompt Line */}
-          <footer className="mt-3 flex shrink-0 items-center justify-between gap-3 border-t border-[#21262d] pt-2.5 text-xs">
-            <div className="flex items-center gap-1.5 font-semibold">
-              <span className="text-[#3fb950]">{TERMINAL_PROMPT}</span>
-              <span className="cursor-blink inline-block h-3.5 w-2 bg-[#56d364]" />
-            </div>
-            <div className="hidden items-center gap-3 text-[11px] text-[#6e7681] sm:flex">
-              <span className="text-[#ff7b72]">&lt;/&gt;</span>
-              <span className="text-[#d29922]">{"{ }"}</span>
-              <span className="text-[#79c0ff]">[LOCK]</span>
-              <span className="text-[#3fb950]">01</span>
-            </div>
-          </footer>
         </main>
+
+        {/* Dedicated Footer Row — never overlaps buttons or content */}
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-[#21262d] bg-[#0d1117]/95 px-4 py-2 text-xs sm:px-6 lg:px-8">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <span className="text-[#3fb950]">{TERMINAL_PROMPT}</span>
+            <span className="cursor-blink inline-block h-3.5 w-2 bg-[#56d364]" />
+          </div>
+          <div className="hidden items-center gap-3 text-[11px] text-[#6e7681] sm:flex">
+            <span className="text-[#ff7b72]">&lt;/&gt;</span>
+            <span className="text-[#d29922]">{"{ }"}</span>
+            <span className="text-[#79c0ff]">[LOCK]</span>
+            <span className="text-[#3fb950]">01</span>
+          </div>
+        </footer>
       </div>
     </>
   );
