@@ -32,6 +32,7 @@ interface SyncPayload {
 }
 
 const PHOTO_SLOT_MS = PIXEL_REVEAL_DURATION_MS + PHOTO_HOLD_AFTER_REVEAL_MS;
+const IDLE_HIDE_MS = 3000;
 
 export function UnlockSequence({
   sessionId,
@@ -47,6 +48,7 @@ export function UnlockSequence({
   const [loadedPhotos, setLoadedPhotos] = useState<Record<number, boolean>>({});
   const [needsUserPlay, setNeedsUserPlay] = useState(false);
   const [videoMutedFallback, setVideoMutedFallback] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imgsRef = useRef<Record<number, HTMLImageElement>>({});
@@ -57,11 +59,32 @@ export function UnlockSequence({
   > | null>(null);
   const fanfareFiredRef = useRef(false);
   const stageStartRef = useRef<number>(Date.now());
-  const stageRef = useRef<Stage>("revealing");
-  const photoIndexRef = useRef<number>(0);
+  const idleTimerRef = useRef<number | null>(null);
 
-  stageRef.current = stage;
-  photoIndexRef.current = photoIndex;
+  // Auto-hide top-right controls + mouse cursor after 3s of no mouse movement
+  const bumpActivity = useCallback(() => {
+    setControlsVisible(true);
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+    }
+    idleTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, IDLE_HIDE_MS);
+  }, []);
+
+  useEffect(() => {
+    bumpActivity();
+    const onMove = () => bumpActivity();
+    window.addEventListener("mousemove", onMove, { passive: true });
+    window.addEventListener("touchstart", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("touchstart", onMove);
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+      }
+    };
+  }, [bumpActivity]);
 
   const broadcastStage = useCallback((nextStage: Stage, nextPhotoIndex: number) => {
     if (!syncChannelRef.current) return;
@@ -181,7 +204,7 @@ export function UnlockSequence({
     }
   }, [unlockedAt]);
 
-  // Pixel reveal animation loop (contain-fit on dark background, zero cropping) + auto-advance
+  // Pixel reveal animation loop (contain-fit on black background, zero cropping) + auto-advance
   useEffect(() => {
     if (stage !== "revealing" && stage !== "photo_hold") return;
 
@@ -207,7 +230,6 @@ export function UnlockSequence({
               canvas.height = h;
             }
 
-            // Contain-fit math so there is zero cropping and exact alignment with object-contain
             const imgAspect = img.naturalWidth / img.naturalHeight;
             const boxAspect = w / h;
             let drawW = w;
@@ -241,7 +263,7 @@ export function UnlockSequence({
               offCtx.imageSmoothingEnabled = false;
               offCtx.drawImage(img, 0, 0, sampleW, sampleH);
 
-              ctx.fillStyle = "#070d11";
+              ctx.fillStyle = "#000000";
               ctx.fillRect(0, 0, w, h);
               ctx.imageSmoothingEnabled = false;
               ctx.drawImage(
@@ -327,6 +349,7 @@ export function UnlockSequence({
   }, [stage]);
 
   const handleNextStep = () => {
+    bumpActivity();
     if (stage === "revealing" || stage === "photo_hold") {
       if (photoIndex + 1 < REVEAL_PHOTOS.length) {
         transitionTo("revealing", photoIndex + 1, isHost);
@@ -370,10 +393,13 @@ export function UnlockSequence({
   const blurPx = Math.max(0, Math.round((1 - progress) * 18));
   const isVideoOrLoop = stage === "video" || stage === "tree_loop";
   const currentPhotoUrl = REVEAL_PHOTOS[photoIndex] ?? REVEAL_PHOTOS[0];
-  const hasMorePhotos = photoIndex + 1 < REVEAL_PHOTOS.length;
 
   return (
-    <div className="relative w-full">
+    <div
+      className={`fixed inset-0 z-50 h-dvh w-screen overflow-hidden bg-black ${
+        controlsVisible ? "" : "cursor-none"
+      }`}
+    >
       <CelebrationEffects active />
 
       {/* Background preload of the tree loop video even during photo reveal */}
@@ -388,167 +414,128 @@ export function UnlockSequence({
         />
       )}
 
-      {/* Top pulsing [ ACCESS GRANTED ] status banner */}
-      <div className="access-granted-pulse mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-[#56d364] bg-[#0f2419]/90 px-4 py-3">
-        <div className="flex items-center gap-2.5 text-base font-extrabold tracking-wider text-[#56d364] sm:text-lg">
-          <span className="inline-block h-3 w-3 animate-ping rounded-full bg-[#56d364]" />
-          <span>[ ACCESS GRANTED ]</span>
-          <span className="hidden text-xs font-normal tracking-normal text-[#79c0ff] sm:inline">
-            {stage === "revealing"
-              ? `decrypting_photo_${photoIndex + 1}/${REVEAL_PHOTOS.length} (${Math.round(progress * 100)}%)`
-              : stage === "photo_hold"
-              ? `photo_${photoIndex + 1}/${REVEAL_PHOTOS.length} decrypted :: ${
-                  hasMorePhotos ? "next photo queued..." : "launching class video..."
-                }`
-              : stage === "video"
-              ? "playing Christmas-Class-Video-TV.mp4"
-              : "looping Christmas-Tree-Loop.mp4 :: MERRY CHRISTMAS"}
-          </span>
-        </div>
+      {/* Top-right auto-hiding semi-transparent controls (fades after 3s without mouse movement) */}
+      <div
+        className={`fixed right-4 top-4 z-[70] flex items-center gap-2 transition-opacity duration-500 ${
+          controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        {!isVideoOrLoop && (
+          <button
+            type="button"
+            onClick={handleNextStep}
+            className="inline-flex items-center gap-1 rounded-md border border-[#3fb950]/50 bg-black/55 px-3 py-1.5 text-xs font-bold text-[#56d364] backdrop-blur-sm transition hover:bg-[#3fb950] hover:text-[#0d1117]"
+          >
+            <span>&gt; NEXT</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        )}
 
-        <div className="flex items-center gap-2">
-          {!isVideoOrLoop && (
-            <button
-              type="button"
-              onClick={handleNextStep}
-              className="inline-flex items-center gap-1 rounded border border-[#3fb950]/60 bg-[#3fb950]/15 px-3 py-1 text-xs font-bold text-[#56d364] transition hover:bg-[#3fb950] hover:text-[#0d1117]"
-            >
-              <span>&gt; NEXT</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          {isHost && onReset && (
-            <button
-              type="button"
-              onClick={onReset}
-              className="inline-flex items-center gap-1.5 rounded border border-[#ff7b72]/50 bg-[#ff7b72]/15 px-3 py-1 text-xs font-semibold text-[#ff7b72] transition hover:bg-[#ff7b72]/25"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset Session
-            </button>
-          )}
-        </div>
+        {isHost && onReset && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white/85 backdrop-blur-sm transition hover:border-[#ff7b72] hover:bg-[#ff7b72]/25 hover:text-[#ff7b72]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
 
-      {/* Stage 1 & 2: Sequential Pixel Reveal Photos (object-contain, no cropping, bottom-left badge only) */}
+      {/* Stage 1 & 2: Edge-to-edge Photos (object-contain on pure black, no cropping) */}
       {!isVideoOrLoop && (
-        <div className="cmd-subpanel relative overflow-hidden rounded-xl border-[#3fb950]/40">
-          <div className="relative aspect-[16/10] w-full bg-[#070d11] sm:aspect-[16/9]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              key={currentPhotoUrl}
-              src={currentPhotoUrl}
-              alt={`Reveal photo ${photoIndex + 1}`}
-              className="h-full w-full object-contain transition-[filter] duration-150"
-              style={{
-                filter: stage === "revealing" ? `blur(${blurPx}px)` : "none",
-              }}
+        <div className="relative h-full w-full bg-black">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            key={currentPhotoUrl}
+            src={currentPhotoUrl}
+            alt={`Reveal photo ${photoIndex + 1}`}
+            className="h-full w-full object-contain transition-[filter] duration-150"
+            style={{
+              filter: stage === "revealing" ? `blur(${blurPx}px)` : "none",
+            }}
+          />
+
+          {stage === "revealing" && loadedPhotos[photoIndex] && (
+            <canvas
+              ref={canvasRef}
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              style={{ imageRendering: "pixelated" }}
             />
+          )}
 
-            {stage === "revealing" && loadedPhotos[photoIndex] && (
-              <canvas
-                ref={canvasRef}
-                className="pointer-events-none absolute inset-0 h-full w-full"
-                style={{ imageRendering: "pixelated" }}
-              />
-            )}
-
-            {/* Small bottom-left badge only (no big centered watermark) */}
-            <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2 sm:bottom-5 sm:left-5 sm:right-5">
-              <div className="rounded-md border border-white/20 bg-black/60 px-3 py-1.5 backdrop-blur-sm">
-                <p className="text-xs font-extrabold tracking-[0.2em] text-[#ff7b72] sm:text-sm">
-                  {WATERMARK_TITLE}
-                </p>
-                <p className="text-[10px] font-medium text-white/90 sm:text-xs">
-                  {WATERMARK_SUBTITLE}
-                </p>
-              </div>
-
-              <div className="rounded-md border border-[#3fb950]/45 bg-black/70 px-3 py-1.5 text-xs font-semibold text-[#56d364]">
-                {stage === "revealing"
-                  ? `PHOTO ${photoIndex + 1}/${REVEAL_PHOTOS.length} :: ${Math.round(progress * 100)}%`
-                  : `PHOTO ${photoIndex + 1}/${REVEAL_PHOTOS.length}`}
-              </div>
-            </div>
-          </div>
-
-          <div className="h-1.5 w-full bg-[#0d1117]">
-            <div
-              className="h-full bg-gradient-to-r from-[#ff7b72] via-[#f0b429] to-[#3fb950] transition-all duration-100"
-              style={{ width: `${Math.round(progress * 100)}%` }}
-            />
+          {/* Small bottom-left badge only */}
+          <div className="pointer-events-none absolute bottom-4 left-4 z-20 rounded-md border border-white/20 bg-black/60 px-3 py-1.5 backdrop-blur-sm sm:bottom-6 sm:left-6">
+            <p className="text-xs font-extrabold tracking-[0.2em] text-[#ff7b72] sm:text-sm">
+              {WATERMARK_TITLE}
+            </p>
+            <p className="text-[10px] font-medium text-white/90 sm:text-xs">
+              {WATERMARK_SUBTITLE}
+            </p>
           </div>
         </div>
       )}
 
-      {/* Stage 3 & 4: Class Video -> Instant Seamless Switch (No Fade, No Black Gap) to Looping Christmas Tree */}
+      {/* Stage 3 & 4: Edge-to-edge Videos (object-cover) with instant seamless switch to Tree Loop */}
       {isVideoOrLoop && (
-        <div className="cmd-subpanel relative overflow-hidden rounded-xl border-[#3fb950]/45">
-          <div className="relative aspect-video w-full bg-black">
-            <video
-              ref={loopVideoRef}
-              src={TREE_LOOP_VIDEO_URL}
-              autoPlay
-              muted
-              loop
-              playsInline
-              preload="auto"
-              className="absolute inset-0 z-0 h-full w-full object-cover"
-            />
+        <div className="relative h-full w-full bg-black">
+          {/* Preloaded & running underneath so switching on "ended" has zero black gap and zero fade */}
+          <video
+            ref={loopVideoRef}
+            src={TREE_LOOP_VIDEO_URL}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            className="absolute inset-0 z-0 h-full w-full object-cover"
+          />
 
-            <video
-              ref={videoRef}
-              src={VIDEO_URL}
-              playsInline
-              controls
-              autoPlay
-              muted={muted || videoMutedFallback}
-              onEnded={handleClassVideoEnded}
-              className={
-                stage === "video"
-                  ? "relative z-10 h-full w-full bg-black object-contain"
-                  : "hidden"
-              }
-            />
+          {/* Main Christmas Class Video stacked on top (object-cover); instantly hidden on ended */}
+          <video
+            ref={videoRef}
+            src={VIDEO_URL}
+            playsInline
+            autoPlay
+            muted={muted || videoMutedFallback}
+            onEnded={handleClassVideoEnded}
+            className={
+              stage === "video"
+                ? "relative z-10 h-full w-full bg-black object-cover"
+                : "hidden"
+            }
+          />
 
-            <div className="pointer-events-none absolute right-3 top-3 z-20 rounded bg-black/45 px-2.5 py-1 text-right backdrop-blur-xs">
-              <p className="text-[10px] font-bold tracking-[0.18em] text-white/75 sm:text-xs">
-                {WATERMARK_TITLE}
-              </p>
-              <p className="text-[9px] text-white/60 sm:text-[10px]">
-                {WATERMARK_SUBTITLE}
-              </p>
-            </div>
-
-            {stage === "video" && needsUserPlay && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 backdrop-blur-xs">
-                <button
-                  type="button"
-                  onClick={handleManualPlay}
-                  className="inline-flex items-center gap-3 rounded-xl border-2 border-[#ff7b72] bg-[#ff7b72] px-6 py-4 text-base font-extrabold text-[#0d1117] shadow-[0_0_30px_rgba(255,123,114,0.6)] transition hover:scale-105"
-                >
-                  <Play className="h-5 w-5 fill-current" />
-                  PLAY CHRISTMAS VIDEO
-                </button>
-              </div>
-            )}
-
-            {stage === "video" && !needsUserPlay && (videoMutedFallback || muted) && (
+          {/* If mobile browser blocked autoplay on class video */}
+          {stage === "video" && needsUserPlay && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-xs">
               <button
                 type="button"
-                onClick={handleUnmuteVideo}
-                className="absolute bottom-14 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#3fb950]/60 bg-black/80 px-3.5 py-1.5 text-xs font-bold text-[#56d364] shadow-lg backdrop-blur-sm transition hover:bg-[#3fb950] hover:text-[#0d1117]"
+                onClick={handleManualPlay}
+                className="inline-flex items-center gap-3 rounded-xl border-2 border-[#ff7b72] bg-[#ff7b72] px-6 py-4 text-base font-extrabold text-[#0d1117] shadow-[0_0_30px_rgba(255,123,114,0.6)] transition hover:scale-105"
               >
-                {muted ? (
-                  <VolumeX className="h-3.5 w-3.5" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5" />
-                )}
-                TAP FOR SOUND
+                <Play className="h-5 w-5 fill-current" />
+                PLAY CHRISTMAS VIDEO
               </button>
-            )}
-          </div>
+            </div>
+          )}
+
+          {/* If class video started muted due to browser autoplay policy */}
+          {stage === "video" && !needsUserPlay && (videoMutedFallback || muted) && (
+            <button
+              type="button"
+              onClick={handleUnmuteVideo}
+              className="fixed bottom-6 right-6 z-[70] inline-flex items-center gap-1.5 rounded-full border border-[#3fb950]/60 bg-black/80 px-4 py-2 text-xs font-bold text-[#56d364] shadow-lg backdrop-blur-sm transition hover:bg-[#3fb950] hover:text-[#0d1117]"
+            >
+              {muted ? (
+                <VolumeX className="h-3.5 w-3.5" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+              TAP FOR SOUND
+            </button>
+          )}
         </div>
       )}
     </div>

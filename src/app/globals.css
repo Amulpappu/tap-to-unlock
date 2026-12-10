@@ -17,12 +17,16 @@
 @layer base {
   html,
   body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
     background-color: #0d1117;
     color: #e6edf3;
     font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
       Monaco, Consolas, monospace;
     -webkit-tap-highlight-color: transparent;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 }
 

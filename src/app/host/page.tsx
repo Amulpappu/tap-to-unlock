@@ -428,6 +428,16 @@ export default function HostPage() {
   };
 
   const handleStartRoom = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        const res = document.documentElement.requestFullscreen?.();
+        if (res && typeof res.catch === "function") {
+          res.catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore if fullscreen is refused
+    }
     unlockingRef.current = false;
     setAbortBanner(false);
     await updateSessionSettings({ status: "armed" });
@@ -579,10 +589,10 @@ export default function HostPage() {
             </div>
           ) : (
             /* MAIN TERMINAL BODY: Left Connection Panel + Right QR / Phone Icons / Tree */
-            <div className="mt-2 grid flex-1 grid-cols-1 gap-4 border-t border-[#21262d] pt-4 lg:grid-cols-12">
+            <div className="mt-2 grid min-h-0 flex-1 grid-cols-1 gap-4 border-t border-[#21262d] pt-3 lg:grid-cols-12">
               {/* LEFT: CONNECTION PANEL + STEPPER + PROGRESS BAR + LIVE HANDSHAKE LOG */}
-              <section className="flex flex-col justify-between gap-4 lg:col-span-7">
-                <div className="space-y-4">
+              <section className="flex min-h-0 flex-col justify-between gap-3 lg:col-span-7">
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
                   {/* SELECT PHONES + MODE ROW */}
                   <div className="cmd-subpanel rounded-lg p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -780,15 +790,15 @@ export default function HostPage() {
                   </div>
 
                   {/* LIVE TERMINAL HANDSHAKE LOG FOR EVERY REAL PHONE */}
-                  <div className="cmd-subpanel rounded-lg p-3.5">
-                    <div className="mb-2 flex items-center justify-between text-[11px] text-[#6e7681]">
+                  <div className="cmd-subpanel flex min-h-0 flex-1 flex-col rounded-lg p-3.5">
+                    <div className="mb-2 flex shrink-0 items-center justify-between text-[11px] text-[#6e7681]">
                       <span>// LIVE CONNECTION STREAM</span>
                       <span>
                         {isArmed ? "STATUS: ARMED" : "STATUS: STANDBY"}
                       </span>
                     </div>
 
-                    <div className="max-h-40 space-y-1 overflow-y-auto pr-1 text-xs">
+                    <div className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-1 text-xs">
                       {participants.length === 0 ? (
                         <p className="py-2 text-[#6e7681]">
                           [ WAIT ] listening on QR socket :: awaiting phone_01 handshake...

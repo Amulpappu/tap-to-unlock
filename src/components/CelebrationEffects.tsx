@@ -59,7 +59,7 @@ export function CelebrationEffects({ active }: CelebrationEffectsProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-30 overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-[60] overflow-hidden"
     >
       {snowflakes.map((flake) => (
         <span

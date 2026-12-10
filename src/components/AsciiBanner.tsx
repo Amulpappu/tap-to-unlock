@@ -85,7 +85,14 @@ export function BootSequence({ compact = false }: BootSequenceProps) {
   }, []);
 
   return (
-    <div className={compact ? "space-y-0.5 text-[11px]" : "space-y-0.5 text-xs sm:text-[13px]"}>
+    <div
+      className="shrink-0 space-y-0.5"
+      style={{
+        fontSize: compact
+          ? "clamp(10px, 2.6vw, 12px)"
+          : "clamp(11px, 0.85vw, 15px)",
+      }}
+    >
       {/* Line 0: typed command */}
       <p className="break-all font-medium">
         <span className={BOOT_LINES[0].prefixColor}>{BOOT_LINES[0].prefix}</span>
@@ -116,13 +123,13 @@ interface AsciiHeaderProps {
 
 export function AsciiHeader({ compact = false }: AsciiHeaderProps) {
   return (
-    <div className="my-3 text-center sm:my-4">
-      {/* Desktop single-line figlet ASCII art */}
+    <div className="my-2 shrink-0 text-center sm:my-3">
+      {/* Desktop single-line figlet ASCII art scaled smoothly for laptops & 1920x1080 TVs */}
       {!compact && (
         <pre
           aria-label="MERRY CHRISTMAS"
-          className="ascii-glow mx-auto hidden overflow-x-auto font-bold leading-[1.08] tracking-normal lg:block"
-          style={{ fontSize: "clamp(9px, 1.08vw, 13.5px)" }}
+          className="ascii-glow mx-auto hidden overflow-hidden font-bold leading-[1.08] tracking-normal lg:block"
+          style={{ fontSize: "clamp(9.5px, 1.15vw, 18px)" }}
         >
           {ASCII_COMBINED}
         </pre>
@@ -135,8 +142,8 @@ export function AsciiHeader({ compact = false }: AsciiHeaderProps) {
           className="ascii-glow mx-auto overflow-hidden font-bold leading-[1.08]"
           style={{
             fontSize: compact
-              ? "clamp(6.5px, 2.2vw, 10px)"
-              : "clamp(8px, 2.3vw, 12px)",
+              ? "clamp(6.5px, 2.2vw, 10.5px)"
+              : "clamp(8px, 2.3vw, 13px)",
           }}
         >
           {ASCII_MERRY}
@@ -147,14 +154,21 @@ export function AsciiHeader({ compact = false }: AsciiHeaderProps) {
           style={{
             fontSize: compact
               ? "clamp(5.2px, 1.55vw, 8.5px)"
-              : "clamp(6.2px, 1.65vw, 11px)",
+              : "clamp(6.2px, 1.65vw, 11.5px)",
           }}
         >
           {ASCII_CHRISTMAS}
         </pre>
       </div>
 
-      <p className="mt-2.5 text-xs font-semibold tracking-wide text-[#79c0ff] sm:text-sm">
+      <p
+        className="mt-2 font-semibold tracking-wide text-[#79c0ff]"
+        style={{
+          fontSize: compact
+            ? "clamp(10px, 2.7vw, 13px)"
+            : "clamp(12px, 1vw, 18px)",
+        }}
+      >
         {CLASS_HEADER_COMMENT}
       </p>
     </div>
