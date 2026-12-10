@@ -1,24 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --bg-terminal: #0b141a;
-  --bg-panel: #0f1b22;
-  --bg-panel-alt: #13222b;
-  --border-terminal: #1e3440;
+  --bg-terminal: #0d1117;
+  --bg-panel: #0d1117;
+  --bg-surface: #121820;
+  --border-terminal: #21262d;
   --text-primary: #e6edf3;
-  --text-muted: #7d96a6;
+  --text-dim: #6e7681;
   --accent-green: #3fb950;
   --accent-green-bright: #56d364;
   --accent-coral: #ff7b72;
-  --accent-gold: #f0b429;
-  --accent-cyan: #58d1eb;
+  --accent-cyan: #79c0ff;
+  --accent-warn: #d29922;
 }
 
 @layer base {
   html,
   body {
-    background-color: var(--bg-terminal);
-    color: var(--text-primary);
+    background-color: #0d1117;
+    color: #e6edf3;
     font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo,
       Monaco, Consolas, monospace;
     -webkit-tap-highlight-color: transparent;
@@ -26,13 +26,58 @@
   }
 }
 
-.retro-title {
-  color: var(--accent-coral);
+/* Glowing coral ASCII title */
+.ascii-glow {
+  color: #ff7b72;
   text-shadow:
-    3px 3px 0 #050a0e,
-    6px 6px 0 rgba(0, 0, 0, 0.72),
-    0 0 28px rgba(255, 123, 114, 0.28);
+    0 0 10px rgba(255, 123, 114, 0.55),
+    0 0 26px rgba(255, 123, 114, 0.3),
+    2px 2px 0 rgba(0, 0, 0, 0.85);
+}
+
+.retro-title {
+  color: #ff7b72;
+  text-shadow:
+    0 0 12px rgba(255, 123, 114, 0.5),
+    3px 3px 0 #05080c,
+    5px 5px 0 rgba(0, 0, 0, 0.7);
   letter-spacing: 0.06em;
+}
+
+/* CRT scanlines overlay */
+.crt-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0) 0px,
+    rgba(255, 255, 255, 0) 2px,
+    rgba(0, 0, 0, 0.22) 3px,
+    rgba(0, 0, 0, 0.22) 4px
+  );
+}
+
+/* Dark CRT vignette */
+.crt-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(13, 17, 23, 0) 52%,
+    rgba(0, 0, 0, 0.62) 100%
+  );
+}
+
+/* Single CMD window container */
+.cmd-window {
+  background: rgba(13, 17, 23, 0.9);
+  border: 1px solid #30363d;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.7),
+    0 22px 60px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(6px);
+}
+
+.cmd-subpanel {
+  background: rgba(16, 22, 30, 0.75);
+  border: 1px solid #21262d;
 }
 
 @keyframes cursorBlink {
@@ -50,17 +95,33 @@
   animation: cursorBlink 1s steps(1, end) infinite;
 }
 
+@keyframes accessPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 18px rgba(63, 185, 80, 0.35), inset 0 0 12px rgba(63, 185, 80, 0.15);
+    border-color: rgba(86, 211, 100, 0.75);
+  }
+  50% {
+    box-shadow: 0 0 36px rgba(86, 211, 100, 0.75), inset 0 0 22px rgba(86, 211, 100, 0.3);
+    border-color: rgba(86, 211, 100, 1);
+  }
+}
+
+.access-granted-pulse {
+  animation: accessPulse 1.4s ease-in-out infinite;
+}
+
 @keyframes pulseRing {
   0% {
     transform: scale(0.95);
     opacity: 0.75;
   }
   70% {
-    transform: scale(1.12);
+    transform: scale(1.13);
     opacity: 0;
   }
   100% {
-    transform: scale(1.12);
+    transform: scale(1.13);
     opacity: 0;
   }
 }
@@ -90,13 +151,4 @@
   animation-name: snowFall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
-}
-
-.terminal-panel {
-  background: rgba(15, 27, 34, 0.84);
-  border: 1px solid rgba(63, 185, 80, 0.22);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.45),
-    0 16px 40px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(8px);
 }

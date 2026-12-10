@@ -10,25 +10,18 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
+  Smartphone,
   Timer,
-  Users,
   Zap,
 } from "lucide-react";
+import { AsciiHeader, BootSequence } from "@/components/AsciiBanner";
 import { BinaryRain } from "@/components/BinaryRain";
 import { CodeChristmasTree } from "@/components/CodeChristmasTree";
 import { SetupBanner } from "@/components/SetupBanner";
 import { TerminalShell } from "@/components/TerminalShell";
 import { UnlockSequence } from "@/components/UnlockSequence";
-import {
-  COUNTDOWN_DURATION_MS,
-  WATERMARK_SUBTITLE,
-} from "@/lib/config";
-import {
-  playCountdownTick,
-  playTapBeep,
-  primeAudio,
-} from "@/lib/audio";
+import { COUNTDOWN_DURATION_MS } from "@/lib/config";
+import { playCountdownTick, playTapBeep, primeAudio } from "@/lib/audio";
 import {
   generateSessionCode,
   getSupabaseClient,
@@ -42,6 +35,14 @@ import type {
 
 const HOST_STORAGE_KEY = "cyber_xmas_host_session_id";
 
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function shortHexFromId(id: string): string {
+  return id.replace(/-/g, "").slice(0, 6).toLowerCase();
+}
+
 export default function HostPage() {
   const [session, setSession] = useState<SessionRow | null>(null);
   const [participants, setParticipants] = useState<ParticipantRow[]>([]);
@@ -49,7 +50,7 @@ export default function HostPage() {
   const [error, setError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [origin, setOrigin] = useState("");
+  const [qrOrigin, setQrOrigin] = useState("");
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const [abortBanner, setAbortBanner] = useState(false);
 
@@ -58,12 +59,35 @@ export default function HostPage() {
   const unlockingRef = useRef(false);
   const countdownUpdatingRef = useRef(false);
 
+  // Resolve QR origin: in production always use window.location.origin;
+  // in development, swap localhost/127.0.0.1 with the laptop's LAN Wi-Fi IP.
   useEffect(() => {
-    setOrigin(window.location.origin);
+    const loc = window.location;
+    setQrOrigin(loc.origin);
+
+    if (process.env.NODE_ENV !== "development") return;
+
+    const isLocalHost =
+      loc.hostname === "localhost" ||
+      loc.hostname === "127.0.0.1" ||
+      loc.hostname === "::1" ||
+      loc.hostname === "0.0.0.0";
+
+    if (isLocalHost) {
+      fetch("/api/lan-ip")
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { ip?: string | null } | null) => {
+          if (data?.ip) {
+            const portPart = loc.port ? `:${loc.port}` : "";
+            setQrOrigin(`${loc.protocol}//${data.ip}${portPart}`);
+          }
+        })
+        .catch(() => {});
+    }
   }, []);
 
   const createNewSession = useCallback(
-    async (requiredPhones = 5, mode: UnlockMode = "fill") => {
+    async (requiredPhones = 6, mode: UnlockMode = "fill") => {
       if (!isSupabaseConfigured) {
         setLoading(false);
         return;
@@ -91,7 +115,7 @@ export default function HostPage() {
       if (insertError || !data) {
         setError(
           insertError?.message ??
-            "Could not create session. Did you run supabase/schema.sql?"
+            "Could not create session. Check your Supabase connection."
         );
         setLoading(false);
         return;
@@ -139,7 +163,7 @@ export default function HostPage() {
       }
 
       if (!cancelled) {
-        await createNewSession(5, "fill");
+        await createNewSession(6, "fill");
       }
     };
 
@@ -219,7 +243,6 @@ export default function HostPage() {
         }
       )
       .on("presence", { event: "join" }, ({ newPresences }) => {
-        // Cancel any pending prune timer if the phone reconnected quickly (e.g., refresh)
         for (const p of newPresences) {
           const pid = (p as { participant_id?: string }).participant_id;
           if (pid && pruneTimersRef.current.has(pid)) {
@@ -233,7 +256,6 @@ export default function HostPage() {
           const pid = (p as { participant_id?: string }).participant_id;
           if (!pid) continue;
 
-          // Grace period so brief refreshes don't drop a student
           const timer = window.setTimeout(async () => {
             pruneTimersRef.current.delete(pid);
             const state = channel.presenceState();
@@ -281,7 +303,6 @@ export default function HostPage() {
     const supabase = getSupabaseClient();
     const required = session.required_phones;
 
-    // FILL mode: unlock immediately once enough phones have tapped
     if (session.mode === "fill") {
       if (tappedCount >= required && !unlockingRef.current) {
         unlockingRef.current = true;
@@ -301,7 +322,6 @@ export default function HostPage() {
       return;
     }
 
-    // COUNTDOWN mode: all required phones must be joined AND actively holding/tapped
     const allHolding = joinedCount >= required && tappedCount >= required;
 
     if (allHolding && !session.countdown_ends_at && !countdownUpdatingRef.current) {
@@ -442,9 +462,7 @@ export default function HostPage() {
     }
   };
 
-  const joinUrl = session?.id
-    ? `${origin}/join?code=${session.id}`
-    : "";
+  const joinUrl = session?.id && qrOrigin ? `${qrOrigin}/join?code=${session.id}` : "";
 
   const handleCopyUrl = async () => {
     if (!joinUrl) return;
@@ -457,31 +475,43 @@ export default function HostPage() {
     }
   };
 
-  const requiredPhones = session?.required_phones ?? 5;
+  const requiredPhones = session?.required_phones ?? 6;
   const isUnlocked = session?.status === "unlocked";
   const isArmed = session?.status === "armed";
 
+  const activeProgressCount = isArmed ? tappedCount : joinedCount;
+  const progressPct = Math.min(
+    100,
+    Math.round((activeProgressCount / Math.max(1, requiredPhones)) * 100)
+  );
+  const connectedPct = Math.min(
+    100,
+    Math.round((joinedCount / Math.max(1, requiredPhones)) * 100)
+  );
+
+  // Cap icon slots visually to 16 so large numbers stay crisp
+  const phoneSlotCount = Math.min(requiredPhones, 16);
+
   return (
-    <div className="relative min-h-dvh">
+    <div className="relative min-h-dvh bg-[#0d1117]">
       <BinaryRain />
 
       <TerminalShell
         muted={muted}
         onToggleMute={() => setMuted((m) => !m)}
-        windowTitle="~/cyber-christmas/host — bash"
         headerRight={
           session && (
-            <div className="flex items-center gap-2">
-              <span className="hidden rounded border border-[#3fb950]/40 bg-[#3fb950]/10 px-2 py-0.5 text-xs font-bold tracking-widest text-[#56d364] sm:inline">
-                ROOM: {session.id}
+            <div className="flex items-center gap-1.5">
+              <span className="hidden rounded border border-[#3fb950]/40 bg-[#3fb950]/10 px-2 py-0.5 text-[11px] font-bold tracking-widest text-[#56d364] md:inline">
+                {session.id}
               </span>
               <button
                 type="button"
                 onClick={handleResetSession}
-                title="Reset current session"
-                className="inline-flex items-center gap-1 rounded-md border border-[#1e3440] bg-[#0b141a]/80 px-2 py-1 text-xs text-[#8b949e] transition hover:border-[#ff7b72]/60 hover:text-[#ff7b72]"
+                title="Reset session"
+                className="inline-flex items-center gap-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-[11px] text-[#6e7681] transition hover:border-[#ff7b72]/60 hover:text-[#ff7b72]"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3 w-3" />
                 <span className="hidden sm:inline">RESET</span>
               </button>
               <button
@@ -489,284 +519,112 @@ export default function HostPage() {
                 onClick={() =>
                   createNewSession(session.required_phones, session.mode)
                 }
-                title="Generate a brand new room code"
-                className="inline-flex items-center gap-1 rounded-md border border-[#1e3440] bg-[#0b141a]/80 px-2 py-1 text-xs text-[#8b949e] transition hover:border-[#3fb950]/60 hover:text-[#e6edf3]"
+                title="New room code"
+                className="inline-flex items-center gap-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-[11px] text-[#6e7681] transition hover:border-[#3fb950]/60 hover:text-[#56d364]"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-3 w-3" />
                 <span className="hidden sm:inline">NEW</span>
               </button>
             </div>
           )
         }
       >
-        {!isSupabaseConfigured && <SetupBanner />}
+        <div className="flex flex-1 flex-col">
+          {!isSupabaseConfigured && <SetupBanner />}
 
-        {error && (
-          <div className="mb-4 rounded-xl border border-[#ff7b72]/50 bg-[#2b1012]/80 p-4 text-sm text-[#ff7b72]">
-            [ ERR ] {error}
-          </div>
-        )}
+          {error && (
+            <div className="mb-3 rounded border border-[#ff7b72]/50 bg-[#ff7b72]/10 px-3 py-2 text-xs text-[#ff7b72]">
+              [ ERR ] {error}
+            </div>
+          )}
 
-        {/* Title Banner */}
-        <div className="mb-5 text-center sm:mb-7">
-          <h1 className="retro-title text-4xl font-extrabold leading-none tracking-wider sm:text-6xl lg:text-7xl">
-            MERRY CHRISTMAS
-          </h1>
-          <p className="mt-2.5 text-sm font-semibold tracking-wide text-[#56d364] sm:text-lg">
-            // {WATERMARK_SUBTITLE}
-          </p>
-        </div>
+          {/* Boot Lines (typed on load) */}
+          <BootSequence />
 
-        {/* UNLOCKED VIEW: Synced Pixel Reveal + Christmas Video */}
-        {isUnlocked && session ? (
-          <UnlockSequence
-            unlockedAt={session.unlocked_at}
-            muted={muted}
-            onToggleMute={() => setMuted((m) => !m)}
-            isHost
-            onReset={handleResetSession}
-          />
-        ) : (
-          /* LOBBY & ARMED VIEW */
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-stretch">
-            {/* LEFT COLUMN: QR Code + Join Code + ASCII Tree */}
-            <section className="terminal-panel flex flex-col items-center justify-between rounded-2xl p-5 sm:p-6 lg:col-span-5">
-              <div className="w-full text-center">
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#58d1eb]">
-                  SCAN TO JOIN ROOM
-                </p>
+          {/* Glowing Coral Figlet ASCII MERRY CHRISTMAS */}
+          <AsciiHeader />
 
-                <div className="mx-auto mt-4 inline-flex rounded-2xl border-4 border-[#3fb950]/60 bg-white p-4 shadow-[0_0_32px_rgba(63,185,80,0.22)]">
-                  {loading || !joinUrl ? (
-                    <div className="flex h-52 w-52 items-center justify-center text-xs text-slate-600">
-                      Generating QR...
-                    </div>
-                  ) : (
-                    <QRCodeSVG
-                      value={joinUrl}
-                      size={220}
-                      level="M"
-                      includeMargin={false}
-                      bgColor="#ffffff"
-                      fgColor="#0b141a"
-                    />
-                  )}
-                </div>
-
-                {/* Short Join Code */}
-                <div className="mt-4 flex flex-col items-center gap-2">
-                  <div className="inline-flex items-center gap-3 rounded-lg border border-[#1e3440] bg-[#0b141a]/90 px-4 py-2">
-                    <span className="text-xs text-[#7d96a6]">CODE</span>
-                    <span className="text-2xl font-extrabold tracking-[0.26em] text-[#ff7b72]">
-                      {session?.id ?? "------"}
-                    </span>
-                  </div>
-
-                  {joinUrl && (
-                    <button
-                      type="button"
-                      onClick={handleCopyUrl}
-                      className="inline-flex items-center gap-1.5 text-xs text-[#7d96a6] transition hover:text-[#56d364]"
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-[#56d364]" />
-                          <span className="text-[#56d364]">Copied join link!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" />
-                          <span className="max-w-[260px] truncate">{joinUrl}</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-5 hidden border-t border-[#1e3440] pt-4 sm:block">
-                <CodeChristmasTree unlocked={isUnlocked} compact />
-              </div>
-            </section>
-
-            {/* RIGHT COLUMN: Terminal Status + Host Controls + Participant Roster */}
-            <section className="terminal-panel flex flex-col justify-between rounded-2xl p-5 sm:p-6 lg:col-span-7">
-              <div>
-                {/* Terminal Command Status Feed */}
-                <div className="rounded-xl border border-[#1e3440] bg-[#081015]/90 p-4 text-xs sm:text-sm">
-                  <p className="font-bold text-[#56d364]">
-                    $ sudo merry-christmas --mode={session?.mode ?? "fill"} --phones=
-                    {requiredPhones}
-                  </p>
-                  <div className="mt-2.5 space-y-1.5 font-medium">
-                    <p className="text-[#8b949e]">
-                      <span className="text-[#3fb950]">[ OK ]</span>{" "}
-                      phones.connected ={" "}
-                      <span className="font-bold text-[#e6edf3]">
-                        {joinedCount}/{requiredPhones}
-                      </span>
-                    </p>
-                    <p className="text-[#8b949e]">
-                      <span
-                        className={
-                          tappedCount >= requiredPhones
-                            ? "text-[#3fb950]"
-                            : "text-[#f0b429]"
-                        }
-                      >
-                        [{tappedCount >= requiredPhones ? " OK " : "WAIT"}]
-                      </span>{" "}
-                      {session?.mode === "countdown"
-                        ? "phones.holding = "
-                        : "phones.tapped = "}
-                      <span className="font-bold text-[#e6edf3]">
-                        {tappedCount}/{requiredPhones}
-                      </span>
-                    </p>
-                    <p className="text-[#8b949e]">
-                      {!isArmed ? (
-                        <>
-                          <span className="text-[#58d1eb]">[IDLE]</span>{" "}
-                          waiting for host to press START...
-                        </>
-                      ) : countdownSec !== null ? (
-                        <>
-                          <span className="text-[#ff7b72]">[SYNC]</span>{" "}
-                          <span className="font-bold text-[#ff7b72]">
-                            HOLD STEADY! UNLOCKING IN {countdownSec}...
-                          </span>
-                        </>
-                      ) : abortBanner ? (
-                        <>
-                          <span className="text-[#ff7b72]">[WARN]</span>{" "}
-                          someone let go! everyone hold together...
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[#f0b429]">[WAIT]</span>{" "}
-                          awaiting unlock...
-                        </>
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Big Live Counters */}
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-[#1e3440] bg-[#0b161d] p-4">
-                    <div className="flex items-center gap-2 text-xs text-[#7d96a6]">
-                      <Users className="h-4 w-4 text-[#58d1eb]" />
-                      PHONES JOINED
-                    </div>
-                    <p className="mt-1.5 text-3xl font-extrabold text-[#e6edf3] sm:text-4xl">
-                      {joinedCount}{" "}
-                      <span className="text-lg font-medium text-[#7d96a6]">
-                        / {requiredPhones}
-                      </span>
-                    </p>
-                  </div>
-
-                  <div className="rounded-xl border border-[#1e3440] bg-[#0b161d] p-4">
-                    <div className="flex items-center gap-2 text-xs text-[#7d96a6]">
-                      <ShieldCheck className="h-4 w-4 text-[#3fb950]" />
-                      {session?.mode === "countdown" ? "HOLDING NOW" : "TAPPED"}
-                    </div>
-                    <p className="mt-1.5 text-3xl font-extrabold text-[#56d364] sm:text-4xl">
-                      {tappedCount}{" "}
-                      <span className="text-lg font-medium text-[#7d96a6]">
-                        / {requiredPhones}
-                      </span>
-                    </p>
-                  </div>
-                </div>
-
-                {/* Progress Bar */}
-                <div className="mt-3 overflow-hidden rounded-full bg-[#0b141a] p-1">
-                  <div
-                    className="h-3 rounded-full bg-gradient-to-r from-[#ff7b72] via-[#f0b429] to-[#3fb950] transition-all duration-300"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.round((tappedCount / Math.max(1, requiredPhones)) * 100)
-                      )}%`,
-                    }}
-                  />
-                </div>
-
-                {/* Countdown Dramatic Overlay Card when active */}
-                {isArmed && countdownSec !== null && (
-                  <div className="mt-4 flex items-center justify-between rounded-xl border-2 border-[#ff7b72] bg-[#ff7b72]/15 px-5 py-4 shadow-[0_0_30px_rgba(255,123,114,0.3)]">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-widest text-[#ff7b72]">
-                        COUNTDOWN ACTIVE — DO NOT LET GO!
-                      </p>
-                      <p className="text-sm text-[#e6edf3]">
-                        All {requiredPhones} phones locked in sync...
-                      </p>
-                    </div>
-                    <span className="text-5xl font-black text-[#ff7b72] sm:text-6xl">
-                      {countdownSec}
-                    </span>
-                  </div>
-                )}
-
-                {/* LOBBY SETUP CONTROLS */}
-                {!isArmed && session && (
-                  <div className="mt-5 space-y-4 rounded-xl border border-[#1e3440] bg-[#0b161d]/80 p-4">
-                    {/* Required Phones Stepper */}
+          {/* UNLOCKED SEQUENCE: Pulsing [ ACCESS GRANTED ] + Snow + Pixel Reveal + Video */}
+          {isUnlocked && session ? (
+            <div className="mt-2 flex-1">
+              <UnlockSequence
+                unlockedAt={session.unlocked_at}
+                muted={muted}
+                onToggleMute={() => setMuted((m) => !m)}
+                isHost
+                onReset={handleResetSession}
+              />
+            </div>
+          ) : (
+            /* MAIN TERMINAL BODY: Left Connection Panel + Right QR / Phone Icons / Tree */
+            <div className="mt-2 grid flex-1 grid-cols-1 gap-4 border-t border-[#21262d] pt-4 lg:grid-cols-12">
+              {/* LEFT: CONNECTION PANEL + STEPPER + PROGRESS BAR + LIVE HANDSHAKE LOG */}
+              <section className="flex flex-col justify-between gap-4 lg:col-span-7">
+                <div className="space-y-4">
+                  {/* SELECT PHONES + MODE ROW */}
+                  <div className="cmd-subpanel rounded-lg p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <p className="text-xs font-bold uppercase tracking-wider text-[#e6edf3]">
-                          Phones Required to Unlock
+                        <p className="text-[11px] font-bold tracking-widest text-[#79c0ff]">
+                          // SELECT PHONES
                         </p>
-                        <p className="text-[11px] text-[#7d96a6]">
-                          Set how many students must tap together
+                        <p className="text-xs text-[#6e7681]">
+                          Required devices to trigger synchronized unlock
                         </p>
                       </div>
 
+                      {/* Stepper (− 06 +) */}
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          disabled={isArmed}
                           onClick={() =>
                             updateSessionSettings({
                               required_phones: Math.max(1, requiredPhones - 1),
                             })
                           }
                           aria-label="Decrease required phones"
-                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#1e3440] bg-[#0f1f28] text-[#e6edf3] transition hover:border-[#3fb950] hover:text-[#56d364]"
+                          className="flex h-10 w-10 items-center justify-center rounded border border-[#30363d] bg-[#0d1117] text-lg font-bold text-[#e6edf3] transition hover:border-[#3fb950] hover:text-[#56d364] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Minus className="h-4 w-4" />
                         </button>
 
-                        <input
-                          type="number"
-                          min={1}
-                          max={200}
-                          value={requiredPhones}
-                          onChange={(e) => {
-                            const val = parseInt(e.target.value, 10);
-                            if (!Number.isNaN(val) && val >= 1) {
-                              updateSessionSettings({ required_phones: val });
-                            }
-                          }}
-                          aria-label="Required phones count"
-                          className="h-10 w-16 rounded-lg border border-[#1e3440] bg-[#081015] text-center text-lg font-bold text-[#56d364] focus:border-[#3fb950] focus:outline-none"
-                        />
+                        <div className="relative">
+                          <input
+                            type="number"
+                            min={1}
+                            max={200}
+                            disabled={isArmed}
+                            value={requiredPhones}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10);
+                              if (!Number.isNaN(val) && val >= 1) {
+                                updateSessionSettings({ required_phones: val });
+                              }
+                            }}
+                            aria-label="Required phones count"
+                            className="h-10 w-20 rounded border border-[#3fb950]/50 bg-[#0d1117] text-center text-xl font-extrabold tracking-widest text-[#56d364] focus:border-[#56d364] focus:outline-none disabled:opacity-60"
+                          />
+                          <span className="pointer-events-none absolute -top-2 right-1.5 bg-[#0d1117] px-1 text-[9px] text-[#6e7681]">
+                            {pad2(requiredPhones)}
+                          </span>
+                        </div>
 
                         <button
                           type="button"
+                          disabled={isArmed}
                           onClick={() =>
                             updateSessionSettings({
                               required_phones: requiredPhones + 1,
                             })
                           }
                           aria-label="Increase required phones"
-                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#1e3440] bg-[#0f1f28] text-[#e6edf3] transition hover:border-[#3fb950] hover:text-[#56d364]"
+                          className="flex h-10 w-10 items-center justify-center rounded border border-[#30363d] bg-[#0d1117] text-lg font-bold text-[#e6edf3] transition hover:border-[#3fb950] hover:text-[#56d364] disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
 
-                        {joinedCount >= 1 && joinedCount !== requiredPhones && (
+                        {!isArmed && joinedCount >= 1 && joinedCount !== requiredPhones && (
                           <button
                             type="button"
                             onClick={() =>
@@ -774,140 +632,295 @@ export default function HostPage() {
                                 required_phones: joinedCount,
                               })
                             }
-                            className="rounded-lg border border-[#58d1eb]/40 bg-[#58d1eb]/10 px-2.5 py-2 text-[11px] font-semibold text-[#58d1eb] transition hover:bg-[#58d1eb]/20"
+                            className="rounded border border-[#79c0ff]/40 bg-[#79c0ff]/10 px-2.5 py-2 text-[11px] font-semibold text-[#79c0ff] transition hover:bg-[#79c0ff]/20"
                           >
-                            Use {joinedCount} joined
+                            SET {pad2(joinedCount)}
                           </button>
                         )}
                       </div>
                     </div>
 
-                    {/* Unlock Mode Picker */}
-                    <div>
-                      <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#e6edf3]">
-                        Unlock Mode
-                      </p>
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {/* Unlock Mode Toggle */}
+                    {session && (
+                      <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#21262d] pt-3">
                         <button
                           type="button"
+                          disabled={isArmed}
                           onClick={() => updateSessionSettings({ mode: "fill" })}
-                          className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                          className={`flex items-center gap-2 rounded border px-3 py-2 text-left text-xs transition disabled:opacity-60 ${
                             session.mode === "fill"
-                              ? "border-[#3fb950] bg-[#3fb950]/15 text-[#e6edf3]"
-                              : "border-[#1e3440] bg-[#081015]/70 text-[#7d96a6] hover:border-[#3fb950]/40"
+                              ? "border-[#3fb950] bg-[#3fb950]/15 text-[#56d364]"
+                              : "border-[#21262d] bg-[#0d1117] text-[#6e7681] hover:border-[#30363d]"
                           }`}
                         >
-                          <Zap
-                            className={`mt-0.5 h-4 w-4 shrink-0 ${
-                              session.mode === "fill"
-                                ? "text-[#56d364]"
-                                : "text-[#7d96a6]"
-                            }`}
-                          />
-                          <div>
-                            <p className="text-xs font-bold">FILL MODE</p>
-                            <p className="mt-0.5 text-[11px] opacity-80">
-                              Unlocks as soon as all {requiredPhones} phones tap.
-                            </p>
-                          </div>
+                          <Zap className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <strong className="block">FILL MODE</strong>
+                            <span className="text-[10px] opacity-80">
+                              All {requiredPhones} tap to unlock
+                            </span>
+                          </span>
                         </button>
 
                         <button
                           type="button"
+                          disabled={isArmed}
                           onClick={() =>
                             updateSessionSettings({ mode: "countdown" })
                           }
-                          className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition ${
+                          className={`flex items-center gap-2 rounded border px-3 py-2 text-left text-xs transition disabled:opacity-60 ${
                             session.mode === "countdown"
-                              ? "border-[#ff7b72] bg-[#ff7b72]/15 text-[#e6edf3]"
-                              : "border-[#1e3440] bg-[#081015]/70 text-[#7d96a6] hover:border-[#ff7b72]/40"
+                              ? "border-[#ff7b72] bg-[#ff7b72]/15 text-[#ff7b72]"
+                              : "border-[#21262d] bg-[#0d1117] text-[#6e7681] hover:border-[#30363d]"
                           }`}
                         >
-                          <Timer
-                            className={`mt-0.5 h-4 w-4 shrink-0 ${
-                              session.mode === "countdown"
-                                ? "text-[#ff7b72]"
-                                : "text-[#7d96a6]"
-                            }`}
-                          />
-                          <div>
-                            <p className="text-xs font-bold">COUNTDOWN MODE</p>
-                            <p className="mt-0.5 text-[11px] opacity-80">
-                              3-2-1 countdown while everyone holds together.
-                            </p>
-                          </div>
+                          <Timer className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <strong className="block">COUNTDOWN MODE</strong>
+                            <span className="text-[10px] opacity-80">
+                              3-2-1 hold together
+                            </span>
+                          </span>
                         </button>
                       </div>
+                    )}
+                  </div>
+
+                  {/* PHONES CONNECTED X / N + THICK GREEN PROGRESS BAR */}
+                  <div className="cmd-subpanel rounded-lg p-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-sm font-extrabold tracking-wider text-[#e6edf3]">
+                        PHONES CONNECTED{" "}
+                        <span className="text-[#56d364]">
+                          {joinedCount} / {requiredPhones}
+                        </span>
+                      </p>
+                      <div className="flex items-center gap-3 text-xs">
+                        {isArmed && (
+                          <span className="font-bold text-[#ff7b72]">
+                            {session?.mode === "countdown" ? "HOLDING" : "TAPPED"}:{" "}
+                            {tappedCount}/{requiredPhones}
+                          </span>
+                        )}
+                        <span className="font-extrabold text-[#56d364]">
+                          {isArmed ? progressPct : connectedPct}%
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Thick green progress bar showing % */}
+                    <div className="relative mt-2.5 h-6 w-full overflow-hidden rounded border border-[#3fb950]/40 bg-[#0d1117]">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#2ea043] via-[#3fb950] to-[#56d364] transition-all duration-300"
+                        style={{ width: `${isArmed ? progressPct : connectedPct}%` }}
+                      />
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-extrabold tracking-widest text-[#e6edf3] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                        {isArmed
+                          ? `${tappedCount}/${requiredPhones} READY (${progressPct}%)`
+                          : `${joinedCount}/${requiredPhones} CONNECTED (${connectedPct}%)`}
+                      </span>
+                    </div>
+
+                    {/* Countdown Banner when active */}
+                    {isArmed && countdownSec !== null && (
+                      <div className="mt-3 flex items-center justify-between rounded border-2 border-[#ff7b72] bg-[#ff7b72]/15 px-4 py-2.5">
+                        <div>
+                          <p className="text-xs font-extrabold tracking-widest text-[#ff7b72]">
+                            [ SYNC ] COUNTDOWN ACTIVE — KEEP HOLDING!
+                          </p>
+                          <p className="text-[11px] text-[#e6edf3]">
+                            All {requiredPhones} phones locked in sync...
+                          </p>
+                        </div>
+                        <span className="text-4xl font-black text-[#ff7b72]">
+                          {countdownSec}
+                        </span>
+                      </div>
+                    )}
+
+                    {isArmed && abortBanner && countdownSec === null && (
+                      <p className="mt-2.5 text-xs font-bold text-[#ff7b72]">
+                        [ WARN ] handshake interrupted :: someone released! Hold again...
+                      </p>
+                    )}
+                  </div>
+
+                  {/* LIVE TERMINAL HANDSHAKE LOG FOR EVERY REAL PHONE */}
+                  <div className="cmd-subpanel rounded-lg p-3.5">
+                    <div className="mb-2 flex items-center justify-between text-[11px] text-[#6e7681]">
+                      <span>// LIVE CONNECTION STREAM</span>
+                      <span>
+                        {isArmed ? "STATUS: ARMED" : "STATUS: STANDBY"}
+                      </span>
+                    </div>
+
+                    <div className="max-h-40 space-y-1 overflow-y-auto pr-1 text-xs">
+                      {participants.length === 0 ? (
+                        <p className="py-2 text-[#6e7681]">
+                          [ WAIT ] listening on QR socket :: awaiting phone_01 handshake...
+                        </p>
+                      ) : (
+                        participants.map((p, idx) => (
+                          <p
+                            key={p.id}
+                            className="flex flex-wrap items-center gap-x-1.5 font-mono leading-relaxed"
+                          >
+                            <span className="font-bold text-[#56d364]">[ OK ]</span>
+                            <span className="text-[#79c0ff]">
+                              phone_{pad2(idx + 1)}
+                            </span>
+                            <span className="text-[#6e7681]">
+                              handshake via QR ::
+                            </span>
+                            <span className="text-[#e6edf3]">
+                              {shortHexFromId(p.id)}
+                            </span>
+                            <span className="text-[#3fb950]">
+                              [{idx + 1}/{requiredPhones}]
+                            </span>
+                            {p.tapped && (
+                              <span className="ml-1 rounded bg-[#3fb950]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#56d364]">
+                                {session?.mode === "countdown"
+                                  ? "HOLDING"
+                                  : "UNLOCKED"}
+                              </span>
+                            )}
+                          </p>
+                        ))
+                      )}
                     </div>
                   </div>
-                )}
+                </div>
 
-                {/* Connected Students Roster */}
-                <div className="mt-4">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#7d96a6]">
-                    Connected Nodes ({joinedCount})
-                  </p>
-                  {participants.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-[#1e3440] px-3 py-3 text-center text-xs text-[#7d96a6]">
-                      No phones connected yet — scan the QR code to join!
-                    </p>
+                {/* START / ARMED FOOTER CONTROL */}
+                <div>
+                  {!isArmed ? (
+                    <button
+                      type="button"
+                      disabled={!session || loading}
+                      onClick={handleStartRoom}
+                      className="flex w-full items-center justify-center gap-2.5 rounded-lg border-2 border-[#3fb950] bg-[#3fb950]/15 px-5 py-3.5 text-base font-extrabold tracking-widest text-[#56d364] shadow-[0_0_24px_rgba(63,185,80,0.25)] transition hover:bg-[#3fb950] hover:text-[#0d1117] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Play className="h-5 w-5 fill-current" />
+                      &gt; START UNLOCK SESSION
+                    </button>
                   ) : (
-                    <div className="flex max-h-28 flex-wrap gap-2 overflow-y-auto pr-1">
-                      {participants.map((p) => (
-                        <span
-                          key={p.id}
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                            p.tapped
-                              ? "border-[#3fb950] bg-[#3fb950]/20 text-[#56d364] shadow-[0_0_12px_rgba(63,185,80,0.25)]"
-                              : "border-[#1e3440] bg-[#081015] text-[#8b949e]"
-                          }`}
-                        >
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              p.tapped ? "bg-[#56d364]" : "bg-[#485c68]"
-                            }`}
-                          />
-                          {p.nickname}
-                        </span>
-                      ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#3fb950]/50 bg-[#3fb950]/10 px-4 py-3 text-xs">
+                      <span className="flex items-center gap-2 font-bold text-[#56d364]">
+                        <span className="inline-block h-2.5 w-2.5 animate-ping rounded-full bg-[#56d364]" />
+                        [ ARMED ] awaiting {Math.max(0, requiredPhones - tappedCount)}{" "}
+                        more {session?.mode === "countdown" ? "holding" : "tap(s)"}...
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateSessionSettings({ status: "lobby" })}
+                        className="rounded border border-[#30363d] bg-[#0d1117] px-2.5 py-1 text-[11px] text-[#6e7681] transition hover:border-[#ff7b72] hover:text-[#ff7b72]"
+                      >
+                        PAUSE / EDIT
+                      </button>
                     </div>
                   )}
                 </div>
-              </div>
+              </section>
 
-              {/* Bottom Primary Action Button */}
-              <div className="mt-5 pt-2">
-                {!isArmed ? (
-                  <button
-                    type="button"
-                    disabled={!session || loading}
-                    onClick={handleStartRoom}
-                    className="group flex w-full items-center justify-center gap-3 rounded-xl border-2 border-[#3fb950] bg-[#3fb950]/15 px-6 py-4 text-lg font-extrabold tracking-wider text-[#56d364] shadow-[0_0_25px_rgba(63,185,80,0.25)] transition hover:bg-[#3fb950] hover:text-[#0b141a] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Play className="h-5 w-5 fill-current" />
-                    &gt; START ROOM
-                  </button>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#3fb950]/40 bg-[#0d2418]/70 px-4 py-3">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#56d364] sm:text-sm">
-                      <span className="inline-block h-2.5 w-2.5 animate-ping rounded-full bg-[#56d364]" />
-                      ROOM ARMED — WAITING FOR{" "}
-                      {Math.max(0, requiredPhones - tappedCount)} MORE{" "}
-                      {session?.mode === "countdown" ? "HOLDING" : "TAP(S)"}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => updateSessionSettings({ status: "lobby" })}
-                      className="rounded-lg border border-[#1e3440] bg-[#0b141a] px-3 py-1.5 text-xs text-[#8b949e] transition hover:border-[#f0b429] hover:text-[#f0b429]"
-                    >
-                      Pause / Edit
-                    </button>
+              {/* RIGHT: QR CODE + PHONE ICONS ROW + CODE CHRISTMAS TREE */}
+              <section className="cmd-subpanel flex flex-col items-center justify-between gap-4 rounded-lg p-4 lg:col-span-5">
+                <div className="w-full text-center">
+                  <p className="text-xs font-bold tracking-[0.22em] text-[#79c0ff]">
+                    // SCAN TO JOIN
+                  </p>
+
+                  <div className="mx-auto mt-3 inline-flex rounded-xl border-2 border-[#3fb950]/70 bg-white p-3.5 shadow-[0_0_28px_rgba(63,185,80,0.22)]">
+                    {loading || !joinUrl ? (
+                      <div className="flex h-48 w-48 items-center justify-center text-xs text-slate-600">
+                        Generating QR...
+                      </div>
+                    ) : (
+                      <QRCodeSVG
+                        value={joinUrl}
+                        size={200}
+                        level="M"
+                        includeMargin={false}
+                        bgColor="#ffffff"
+                        fgColor="#0d1117"
+                      />
+                    )}
                   </div>
-                )}
-              </div>
-            </section>
-          </div>
-        )}
+
+                  {/* Room Code + Copyable LAN URL */}
+                  <div className="mt-3 flex flex-col items-center gap-1.5">
+                    <div className="inline-flex items-center gap-2.5 rounded border border-[#30363d] bg-[#0d1117] px-3.5 py-1.5">
+                      <span className="text-[11px] text-[#6e7681]">CODE</span>
+                      <span className="text-xl font-extrabold tracking-[0.24em] text-[#ff7b72]">
+                        {session?.id ?? "------"}
+                      </span>
+                    </div>
+
+                    {joinUrl && (
+                      <button
+                        type="button"
+                        onClick={handleCopyUrl}
+                        className="inline-flex items-center gap-1.5 text-[11px] text-[#6e7681] transition hover:text-[#56d364]"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-3 w-3 text-[#56d364]" />
+                            <span className="text-[#56d364]">Copied URL!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            <span className="max-w-[270px] truncate">{joinUrl}</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row of Phone Icons that light up green as real phones join */}
+                <div className="w-full border-y border-[#21262d] py-3">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {Array.from({ length: phoneSlotCount }, (_, idx) => {
+                      const p = participants[idx];
+                      const isJoined = Boolean(p);
+                      const isTapped = Boolean(p?.tapped);
+                      return (
+                        <div
+                          key={idx}
+                          title={
+                            isTapped
+                              ? `phone_${pad2(idx + 1)} ready`
+                              : isJoined
+                              ? `phone_${pad2(idx + 1)} connected`
+                              : `slot ${pad2(idx + 1)} empty`
+                          }
+                          className={`flex h-9 w-9 items-center justify-center rounded-md border transition-all duration-300 ${
+                            isTapped
+                              ? "border-[#56d364] bg-[#3fb950]/25 text-[#56d364] shadow-[0_0_14px_rgba(86,211,100,0.6)]"
+                              : isJoined
+                              ? "border-[#3fb950]/80 bg-[#3fb950]/15 text-[#3fb950] shadow-[0_0_10px_rgba(63,185,80,0.35)]"
+                              : "border-[#21262d] bg-[#0d1117] text-[#30363d]"
+                          }`}
+                        >
+                          <Smartphone className="h-4 w-4" />
+                        </div>
+                      );
+                    })}
+                    {requiredPhones > phoneSlotCount && (
+                      <span className="text-[11px] font-bold text-[#6e7681]">
+                        +{requiredPhones - phoneSlotCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Small Code Christmas Tree */}
+                <CodeChristmasTree unlocked={isUnlocked} compact />
+              </section>
+            </div>
+          )}
+        </div>
       </TerminalShell>
     </div>
   );

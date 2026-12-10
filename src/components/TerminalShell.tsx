@@ -20,64 +20,81 @@ export function TerminalShell({
   windowTitle = TERMINAL_WINDOW_TITLE,
 }: TerminalShellProps) {
   return (
-    <div className="relative z-10 flex min-h-dvh flex-col justify-between px-3 py-3 sm:px-6 sm:py-5">
-      {/* macOS / Terminal Chrome Header */}
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 rounded-lg border border-[#1e3440] bg-[#0f1f28]/90 px-3.5 py-2.5 shadow-lg backdrop-blur-md">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
-            <span className="h-3 w-3 rounded-full bg-[#ff5f56]" />
-            <span className="h-3 w-3 rounded-full bg-[#ffbd2e]" />
-            <span className="h-3 w-3 rounded-full bg-[#27c93f]" />
-          </div>
-          <span className="truncate text-xs text-[#7d96a6] sm:text-sm">
-            {windowTitle}
-          </span>
-        </div>
+    <>
+      {/* CRT Scanlines + Dark Vignette */}
+      <div
+        aria-hidden="true"
+        className="crt-scanlines pointer-events-none fixed inset-0 z-20 opacity-45"
+      />
+      <div
+        aria-hidden="true"
+        className="crt-vignette pointer-events-none fixed inset-0 z-20"
+      />
 
-        <div className="flex shrink-0 items-center gap-2">
-          {headerRight}
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
-            title={muted ? "Sound muted (click to unmute)" : "Sound on (click to mute)"}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#1e3440] bg-[#0b141a]/80 px-2.5 py-1 text-xs text-[#8b949e] transition hover:border-[#3fb950]/50 hover:text-[#e6edf3]"
-          >
-            {muted ? (
-              <>
-                <VolumeX className="h-3.5 w-3.5 text-[#ff7b72]" />
-                <span className="hidden sm:inline">MUTED</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="h-3.5 w-3.5 text-[#3fb950]" />
-                <span className="hidden sm:inline">SFX ON</span>
-              </>
-            )}
-          </button>
-        </div>
-      </header>
+      <div className="relative z-10 flex min-h-dvh flex-col items-center justify-center p-2 sm:p-4 lg:p-6">
+        {/* ONE unified CLAUDE CMD Terminal Window */}
+        <div className="cmd-window flex min-h-[calc(100dvh-1rem)] w-full max-w-7xl flex-col overflow-hidden rounded-xl sm:min-h-[calc(100dvh-2.5rem)]">
+          {/* Terminal Title Bar */}
+          <header className="relative flex items-center justify-between border-b border-[#21262d] bg-[#161b22]/95 px-3.5 py-2.5">
+            {/* Traffic-light window buttons */}
+            <div className="z-10 flex shrink-0 items-center gap-2" aria-hidden="true">
+              <span className="h-3 w-3 rounded-full bg-[#ff5f56]" />
+              <span className="h-3 w-3 rounded-full bg-[#ffbd2e]" />
+              <span className="h-3 w-3 rounded-full bg-[#27c93f]" />
+            </div>
 
-      {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center py-4 sm:py-6">
-        {children}
-      </main>
+            {/* Centered title */}
+            <div className="pointer-events-none absolute inset-x-0 flex justify-center px-24">
+              <span className="truncate text-center text-[11px] font-semibold tracking-wide text-[#8b949e] sm:text-xs">
+                {windowTitle}
+              </span>
+            </div>
 
-      {/* Terminal Prompt Footer */}
-      <footer className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 pt-2 text-xs sm:text-sm">
-        <div className="flex items-center gap-2 font-semibold text-[#e6edf3]">
-          <span className="text-[#3fb950]">{TERMINAL_PROMPT}</span>
-          <span className="cursor-blink inline-block h-4 w-2.5 bg-[#3fb950]" />
+            {/* Right controls */}
+            <div className="z-10 flex shrink-0 items-center gap-1.5 sm:gap-2">
+              {headerRight}
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
+                title={muted ? "Muted" : "SFX On"}
+                className="inline-flex items-center gap-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-[11px] text-[#6e7681] transition hover:border-[#3fb950]/60 hover:text-[#e6edf3]"
+              >
+                {muted ? (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5 text-[#ff7b72]" />
+                    <span className="hidden sm:inline">MUTE</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5 text-[#3fb950]" />
+                    <span className="hidden sm:inline">SFX</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </header>
+
+          {/* Terminal Session Body */}
+          <main className="flex flex-1 flex-col justify-between p-4 sm:p-6">
+            {children}
+
+            {/* Bottom Prompt Line inside the same terminal */}
+            <footer className="mt-5 flex items-center justify-between gap-3 border-t border-[#21262d] pt-3 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <span className="text-[#3fb950]">{TERMINAL_PROMPT}</span>
+                <span className="cursor-blink inline-block h-3.5 w-2 bg-[#56d364]" />
+              </div>
+              <div className="hidden items-center gap-3 text-[11px] text-[#6e7681] sm:flex">
+                <span className="text-[#ff7b72]">&lt;/&gt;</span>
+                <span className="text-[#d29922]">{"{ }"}</span>
+                <span className="text-[#79c0ff]">[LOCK]</span>
+                <span className="text-[#3fb950]">01</span>
+              </div>
+            </footer>
+          </main>
         </div>
-        <div className="hidden items-center gap-3 text-xs font-medium sm:flex">
-          <span className="text-[#ff7b72]">&lt;/&gt;</span>
-          <span className="text-[#f0b429]">{"{ }"}</span>
-          <span className="text-[#f0b429]">0x1F</span>
-          <span className="text-[#58d1eb]">#!/</span>
-          <span className="text-[#58d1eb]">&amp;&amp;</span>
-          <span className="text-[#ff7b72]">||</span>
-        </div>
-      </footer>
-    </div>
+      </div>
+    </>
   );
 }

@@ -205,17 +205,17 @@ export function UnlockSequence({
     <div className="relative w-full">
       <CelebrationEffects active />
 
-      {/* Top status banner */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#3fb950]/45 bg-[#0f2419]/85 px-4 py-2.5 shadow-[0_0_24px_rgba(63,185,80,0.2)]">
-        <div className="flex items-center gap-2.5 text-sm font-bold text-[#56d364] sm:text-base">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#56d364] shadow-[0_0_10px_#56d364]" />
+      {/* Top pulsing [ ACCESS GRANTED ] status banner */}
+      <div className="access-granted-pulse mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-[#56d364] bg-[#0f2419]/90 px-4 py-3">
+        <div className="flex items-center gap-2.5 text-base font-extrabold tracking-wider text-[#56d364] sm:text-lg">
+          <span className="inline-block h-3 w-3 animate-ping rounded-full bg-[#56d364]" />
           <span>[ ACCESS GRANTED ]</span>
-          <span className="hidden text-xs font-normal text-[#8b949e] sm:inline">
+          <span className="hidden text-xs font-normal tracking-normal text-[#79c0ff] sm:inline">
             {stage === "revealing"
               ? `decrypting_group_photo.png (${Math.round(progress * 100)}%)`
               : stage === "photo_hold"
-              ? "photo_decrypted.ok — launching christmas_video.mp4..."
-              : "playing christmas_class_video.mp4"}
+              ? "photo_decrypted.ok :: launching christmas_video.mp4..."
+              : "playing Christmas-Class-Video-TV.mp4"}
           </span>
         </div>
 

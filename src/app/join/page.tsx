@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useSearchParams } from "next/navigation";
 import { Fingerprint, Lock, LogOut, Unlock } from "lucide-react";
+import { AsciiHeader, BootSequence } from "@/components/AsciiBanner";
 import { BinaryRain } from "@/components/BinaryRain";
 import { CodeChristmasTree } from "@/components/CodeChristmasTree";
 import { SetupBanner } from "@/components/SetupBanner";
@@ -21,7 +22,6 @@ import {
   primeAudio,
   triggerVibrate,
 } from "@/lib/audio";
-import { WATERMARK_SUBTITLE } from "@/lib/config";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import type { ParticipantRow, SessionRow } from "@/types/database";
 
@@ -81,7 +81,6 @@ function JoinScreenInner() {
           return;
         }
 
-        // Check if participant row still exists; if pruned during refresh, recreate it
         const { data: existingParticipant } = await supabase
           .from("participants")
           .select("*")
@@ -238,7 +237,6 @@ function JoinScreenInner() {
         }
       });
 
-    // Re-sync if phone wakes from sleep / switches back to tab
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         syncAll();
@@ -354,7 +352,6 @@ function JoinScreenInner() {
       if (!participant || !session || session.status !== "armed") return;
       primeAudio();
 
-      // Optimistic local state
       setParticipant((prev) => (prev ? { ...prev, tapped: nextTapped } : prev));
       setParticipants((prev) =>
         prev.map((p) => (p.id === participant.id ? { ...p, tapped: nextTapped } : p))
@@ -397,276 +394,274 @@ function JoinScreenInner() {
   const isCountdownMode = session?.mode === "countdown";
 
   return (
-    <div className="relative min-h-dvh">
+    <div className="relative min-h-dvh bg-[#0d1117]">
       <BinaryRain />
 
       <TerminalShell
         muted={muted}
         onToggleMute={() => setMuted((m) => !m)}
-        windowTitle="~/cyber-christmas/join — mobile"
         headerRight={
           participant && (
             <button
               type="button"
               onClick={handleLeaveRoom}
-              className="inline-flex items-center gap-1 rounded-md border border-[#1e3440] bg-[#0b141a]/80 px-2 py-1 text-xs text-[#8b949e] transition hover:border-[#ff7b72]/60 hover:text-[#ff7b72]"
+              className="inline-flex items-center gap-1 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-[11px] text-[#6e7681] transition hover:border-[#ff7b72]/60 hover:text-[#ff7b72]"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>LEAVE</span>
+              <LogOut className="h-3 w-3" />
+              <span>EXIT</span>
             </button>
           )
         }
       >
-        {!isSupabaseConfigured && <SetupBanner />}
+        <div className="flex flex-1 flex-col">
+          {!isSupabaseConfigured && <SetupBanner />}
 
-        {/* Title */}
-        <div className="mb-4 text-center">
-          <h1 className="retro-title text-3xl font-extrabold leading-none tracking-wider sm:text-5xl">
-            MERRY CHRISTMAS
-          </h1>
-          <p className="mt-1.5 text-xs font-semibold text-[#56d364] sm:text-sm">
-            // {WATERMARK_SUBTITLE}
-          </p>
-        </div>
+          <BootSequence compact />
+          <AsciiHeader compact />
 
-        {/* STAGE A: UNLOCKED — Synced Pixel Reveal + Video */}
-        {isUnlocked && session ? (
-          <UnlockSequence
-            unlockedAt={session.unlocked_at}
-            muted={muted}
-            onToggleMute={() => setMuted((m) => !m)}
-          />
-        ) : !participant || !session ? (
-          /* STAGE B: NICKNAME + ROOM CODE FORM */
-          <div className="mx-auto w-full max-w-md">
-            <form
-              onSubmit={handleJoinRoom}
-              className="terminal-panel space-y-4 rounded-2xl p-5 sm:p-6"
-            >
-              <div className="flex justify-center">
-                <CodeChristmasTree compact />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="room-code"
-                  className="block text-xs font-bold uppercase tracking-wider text-[#56d364]"
-                >
-                  Room Code
-                </label>
-                <input
-                  id="room-code"
-                  type="text"
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                  placeholder="e.g. XMAS42"
-                  maxLength={8}
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  className="w-full rounded-xl border border-[#1e3440] bg-[#081015] px-4 py-3 text-center text-xl font-extrabold tracking-[0.25em] text-[#ff7b72] placeholder:text-[#485c68] focus:border-[#3fb950] focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="nickname"
-                  className="block text-xs font-bold uppercase tracking-wider text-[#8b949e]"
-                >
-                  Nickname <span className="font-normal opacity-70">(optional)</span>
-                </label>
-                <input
-                  id="nickname"
-                  type="text"
-                  value={nicknameInput}
-                  onChange={(e) => setNicknameInput(e.target.value)}
-                  placeholder="e.g. arjun_sec"
-                  maxLength={20}
-                  autoComplete="off"
-                  className="w-full rounded-xl border border-[#1e3440] bg-[#081015] px-4 py-3 text-sm text-[#e6edf3] placeholder:text-[#485c68] focus:border-[#3fb950] focus:outline-none"
-                />
-              </div>
-
-              {error && (
-                <p className="rounded-lg border border-[#ff7b72]/40 bg-[#2b1012]/80 px-3 py-2 text-xs text-[#ff7b72]">
-                  [ ERR ] {error}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={joining || !isSupabaseConfigured}
-                className="w-full rounded-xl border-2 border-[#3fb950] bg-[#3fb950]/15 px-5 py-3.5 text-base font-extrabold tracking-wider text-[#56d364] shadow-[0_0_24px_rgba(63,185,80,0.22)] transition hover:bg-[#3fb950] hover:text-[#0b141a] disabled:opacity-50"
+          {/* STAGE A: UNLOCKED — Synced Pixel Reveal + Video */}
+          {isUnlocked && session ? (
+            <div className="mt-2 flex-1">
+              <UnlockSequence
+                unlockedAt={session.unlocked_at}
+                muted={muted}
+                onToggleMute={() => setMuted((m) => !m)}
+              />
+            </div>
+          ) : !participant || !session ? (
+            /* STAGE B: NICKNAME + ROOM CODE FORM */
+            <div className="mx-auto mt-2 w-full max-w-md flex-1">
+              <form
+                onSubmit={handleJoinRoom}
+                className="cmd-subpanel space-y-4 rounded-lg p-5"
               >
-                {joining ? "CONNECTING..." : "> JOIN SESSION"}
-              </button>
-            </form>
-          </div>
-        ) : (
-          /* STAGE C: JOINED — BIG TAP / HOLD TO UNLOCK BUTTON */
-          <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4">
-            {/* Terminal Live Status Box */}
-            <div className="terminal-panel w-full rounded-2xl p-4 text-xs sm:text-sm">
-              <div className="flex items-center justify-between border-b border-[#1e3440] pb-2">
-                <span className="font-bold text-[#56d364]">
-                  $ sudo merry-christmas
-                </span>
-                <span className="rounded bg-[#081015] px-2 py-0.5 text-[11px] font-bold tracking-widest text-[#ff7b72]">
-                  {session.id}
-                </span>
-              </div>
+                <div className="flex justify-center">
+                  <CodeChristmasTree compact />
+                </div>
 
-              <div className="mt-2.5 space-y-1">
-                <p className="text-[#8b949e]">
-                  <span className="text-[#3fb950]">[ OK ]</span> node ={" "}
-                  <span className="font-semibold text-[#e6edf3]">
-                    {participant.nickname}
-                  </span>
-                </p>
-                <p className="text-[#8b949e]">
-                  <span className="text-[#3fb950]">[ OK ]</span> phones.connected ={" "}
-                  <span className="font-bold text-[#e6edf3]">
-                    {joinedCount}/{requiredPhones}
-                  </span>
-                </p>
-                <p className="text-[#8b949e]">
-                  <span className="text-[#f0b429]">[WAIT]</span>{" "}
-                  {!isArmed
-                    ? "waiting for host to press START..."
-                    : countdownSec !== null
-                    ? `HOLD STEADY! ${countdownSec}...`
-                    : remainingNeeded > 0
-                    ? `Waiting for ${remainingNeeded} more… (${tappedCount} / ${requiredPhones} ready)`
-                    : "Unlocking..."}
-                </p>
-              </div>
-            </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="room-code"
+                    className="block text-[11px] font-bold uppercase tracking-widest text-[#79c0ff]"
+                  >
+                    // ROOM CODE
+                  </label>
+                  <input
+                    id="room-code"
+                    type="text"
+                    value={codeInput}
+                    onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. XMAS42"
+                    maxLength={8}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    className="w-full rounded border border-[#30363d] bg-[#0d1117] px-4 py-3 text-center text-xl font-extrabold tracking-[0.25em] text-[#ff7b72] placeholder:text-[#6e7681] focus:border-[#3fb950] focus:outline-none"
+                  />
+                </div>
 
-            {/* Countdown Big Number on Phone */}
-            {isArmed && countdownSec !== null && (
-              <div className="w-full rounded-2xl border-2 border-[#ff7b72] bg-[#ff7b72]/15 py-3 text-center shadow-[0_0_28px_rgba(255,123,114,0.35)]">
-                <p className="text-xs font-bold tracking-widest text-[#ff7b72]">
-                  KEEP HOLDING!
-                </p>
-                <p className="text-5xl font-black text-[#ff7b72]">{countdownSec}</p>
-              </div>
-            )}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="nickname"
+                    className="block text-[11px] font-bold uppercase tracking-widest text-[#6e7681]"
+                  >
+                    // HANDLE <span className="font-normal">(optional)</span>
+                  </label>
+                  <input
+                    id="nickname"
+                    type="text"
+                    value={nicknameInput}
+                    onChange={(e) => setNicknameInput(e.target.value)}
+                    placeholder="e.g. cyber_node"
+                    maxLength={20}
+                    autoComplete="off"
+                    className="w-full rounded border border-[#30363d] bg-[#0d1117] px-4 py-3 text-sm text-[#e6edf3] placeholder:text-[#6e7681] focus:border-[#3fb950] focus:outline-none"
+                  />
+                </div>
 
-            {/* Main Giant Unlock Button */}
-            <div className="relative my-2 flex items-center justify-center">
-              {isArmed && !participant.tapped && (
-                <span
-                  aria-hidden="true"
-                  className="unlock-pulse pointer-events-none absolute h-56 w-56 rounded-full border-2 border-[#ff7b72]"
-                />
-              )}
+                {error && (
+                  <p className="rounded border border-[#ff7b72]/40 bg-[#ff7b72]/10 px-3 py-2 text-xs text-[#ff7b72]">
+                    [ ERR ] {error}
+                  </p>
+                )}
 
-              {isCountdownMode ? (
-                /* COUNTDOWN MODE: PRESS & HOLD */
                 <button
-                  type="button"
-                  disabled={!isArmed}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    if (!isArmed) return;
-                    setIsHolding(true);
-                    setTappedState(true);
-                  }}
-                  onPointerUp={() => {
-                    if (!isHolding) return;
-                    setIsHolding(false);
-                    setTappedState(false);
-                  }}
-                  onPointerCancel={() => {
-                    if (!isHolding) return;
-                    setIsHolding(false);
-                    setTappedState(false);
-                  }}
-                  onPointerLeave={() => {
-                    if (!isHolding) return;
-                    setIsHolding(false);
-                    setTappedState(false);
-                  }}
-                  onContextMenu={(e) => e.preventDefault()}
-                  className={`relative flex h-56 w-56 touch-none select-none flex-col items-center justify-center rounded-full border-4 text-center font-extrabold transition-all duration-150 ${
-                    !isArmed
-                      ? "cursor-not-allowed border-[#1e3440] bg-[#0f1c24] text-[#485c68]"
-                      : participant.tapped
-                      ? "scale-95 border-[#56d364] bg-[#3fb950] text-[#0b141a] shadow-[0_0_50px_rgba(63,185,80,0.65)]"
-                      : "border-[#ff7b72] bg-[#ff7b72] text-[#0b141a] shadow-[0_0_40px_rgba(255,123,114,0.45)] active:scale-95"
-                  }`}
+                  type="submit"
+                  disabled={joining || !isSupabaseConfigured}
+                  className="w-full rounded-lg border-2 border-[#3fb950] bg-[#3fb950]/15 px-5 py-3.5 text-sm font-extrabold tracking-widest text-[#56d364] shadow-[0_0_24px_rgba(63,185,80,0.22)] transition hover:bg-[#3fb950] hover:text-[#0d1117] disabled:opacity-50"
                 >
-                  <Fingerprint className="mb-2 h-12 w-12" />
-                  <span className="text-xl tracking-wider">
-                    {!isArmed
-                      ? "LOCKED"
-                      : participant.tapped
-                      ? "HOLDING..."
-                      : "HOLD TO UNLOCK"}
-                  </span>
-                  <span className="mt-1 px-4 text-[11px] font-semibold opacity-80">
-                    {!isArmed
-                      ? "Host starting soon"
-                      : participant.tapped
-                      ? "Don't let go!"
-                      : "Press & hold together"}
-                  </span>
+                  {joining ? "CONNECTING..." : "> CONNECT TO HOST"}
                 </button>
-              ) : (
-                /* FILL MODE: TAP TO UNLOCK */
-                <button
-                  type="button"
-                  disabled={!isArmed}
-                  onClick={() => setTappedState(!participant.tapped)}
-                  className={`relative flex h-56 w-56 touch-manipulation select-none flex-col items-center justify-center rounded-full border-4 text-center font-extrabold transition-all duration-150 ${
-                    !isArmed
-                      ? "cursor-not-allowed border-[#1e3440] bg-[#0f1c24] text-[#485c68]"
-                      : participant.tapped
-                      ? "scale-95 border-[#56d364] bg-[#3fb950] text-[#0b141a] shadow-[0_0_50px_rgba(63,185,80,0.65)]"
-                      : "border-[#ff7b72] bg-[#ff7b72] text-[#0b141a] shadow-[0_0_40px_rgba(255,123,114,0.45)] active:scale-95"
-                  }`}
-                >
-                  {participant.tapped ? (
-                    <Unlock className="mb-2 h-12 w-12" />
-                  ) : (
-                    <Lock className="mb-2 h-12 w-12" />
-                  )}
-                  <span className="px-3 text-xl tracking-wider">
-                    {!isArmed
-                      ? "STANDBY"
-                      : participant.tapped
-                      ? "UNLOCKED!"
-                      : "TAP TO UNLOCK"}
-                  </span>
-                  <span className="mt-1 px-4 text-[11px] font-semibold opacity-80">
-                    {!isArmed
-                      ? "Waiting for host..."
-                      : participant.tapped
-                      ? "Tap again to cancel"
-                      : "Tap when ready"}
-                  </span>
-                </button>
-              )}
+              </form>
             </div>
+          ) : (
+            /* STAGE C: JOINED — GIANT CORAL TAP / HOLD TO UNLOCK BUTTON */
+            <div className="mx-auto mt-2 flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4">
+              {/* Terminal Live Status Box */}
+              <div className="cmd-subpanel w-full rounded-lg p-3.5 text-xs">
+                <div className="flex items-center justify-between border-b border-[#21262d] pb-2">
+                  <span className="font-bold text-[#56d364]">
+                    // NODE HANDSHAKE ACTIVE
+                  </span>
+                  <span className="rounded border border-[#30363d] bg-[#0d1117] px-2 py-0.5 text-[11px] font-bold tracking-widest text-[#ff7b72]">
+                    {session.id}
+                  </span>
+                </div>
 
-            {/* Live Ready Pill */}
-            <div className="rounded-full border border-[#1e3440] bg-[#0f1b22]/90 px-4 py-2 text-xs font-bold text-[#e6edf3]">
-              {!isArmed ? (
-                <span className="text-[#58d1eb]">
-                  {joinedCount} / {requiredPhones} phones in lobby
-                </span>
-              ) : remainingNeeded > 0 ? (
-                <span>
-                  <span className="text-[#56d364]">
-                    {tappedCount} / {requiredPhones} ready
-                  </span>{" "}
-                  — Waiting for {remainingNeeded} more…
-                </span>
-              ) : (
-                <span className="text-[#56d364]">ALL PHONES READY!</span>
+                <div className="mt-2 space-y-1 font-mono">
+                  <p className="text-[#6e7681]">
+                    <span className="font-bold text-[#56d364]">[ OK ]</span>{" "}
+                    node ={" "}
+                    <span className="font-semibold text-[#79c0ff]">
+                      {participant.nickname}
+                    </span>
+                  </p>
+                  <p className="text-[#6e7681]">
+                    <span className="font-bold text-[#56d364]">[ OK ]</span>{" "}
+                    phones.connected ={" "}
+                    <span className="font-bold text-[#e6edf3]">
+                      {joinedCount}/{requiredPhones}
+                    </span>
+                  </p>
+                  <p className="text-[#6e7681]">
+                    <span className="font-bold text-[#d29922]">[WAIT]</span>{" "}
+                    {!isArmed
+                      ? "awaiting host START signal..."
+                      : countdownSec !== null
+                      ? `HOLD STEADY :: ${countdownSec}...`
+                      : remainingNeeded > 0
+                      ? `Waiting for ${remainingNeeded} more… (${tappedCount}/${requiredPhones} ready)`
+                      : "unlock sequence triggered..."}
+                  </p>
+                </div>
+              </div>
+
+              {/* Countdown Big Number on Phone */}
+              {isArmed && countdownSec !== null && (
+                <div className="w-full rounded-lg border-2 border-[#ff7b72] bg-[#ff7b72]/15 py-2.5 text-center shadow-[0_0_28px_rgba(255,123,114,0.35)]">
+                  <p className="text-[11px] font-bold tracking-widest text-[#ff7b72]">
+                    KEEP HOLDING!
+                  </p>
+                  <p className="text-5xl font-black text-[#ff7b72]">
+                    {countdownSec}
+                  </p>
+                </div>
               )}
+
+              {/* Giant Coral TAP TO UNLOCK / HOLD TO UNLOCK Button */}
+              <div className="relative my-2 flex items-center justify-center">
+                {isArmed && !participant.tapped && (
+                  <span
+                    aria-hidden="true"
+                    className="unlock-pulse pointer-events-none absolute h-56 w-56 rounded-full border-2 border-[#ff7b72]"
+                  />
+                )}
+
+                {isCountdownMode ? (
+                  <button
+                    type="button"
+                    disabled={!isArmed}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      if (!isArmed) return;
+                      setIsHolding(true);
+                      setTappedState(true);
+                    }}
+                    onPointerUp={() => {
+                      if (!isHolding) return;
+                      setIsHolding(false);
+                      setTappedState(false);
+                    }}
+                    onPointerCancel={() => {
+                      if (!isHolding) return;
+                      setIsHolding(false);
+                      setTappedState(false);
+                    }}
+                    onPointerLeave={() => {
+                      if (!isHolding) return;
+                      setIsHolding(false);
+                      setTappedState(false);
+                    }}
+                    onContextMenu={(e) => e.preventDefault()}
+                    className={`relative flex h-56 w-56 touch-none select-none flex-col items-center justify-center rounded-full border-4 text-center font-extrabold transition-all duration-150 ${
+                      !isArmed
+                        ? "cursor-not-allowed border-[#21262d] bg-[#121820] text-[#6e7681]"
+                        : participant.tapped
+                        ? "scale-95 border-[#56d364] bg-[#3fb950] text-[#0d1117] shadow-[0_0_52px_rgba(86,211,100,0.7)]"
+                        : "border-[#ff7b72] bg-[#ff7b72] text-[#0d1117] shadow-[0_0_46px_rgba(255,123,114,0.55)] active:scale-95"
+                    }`}
+                  >
+                    <Fingerprint className="mb-2 h-12 w-12" />
+                    <span className="text-xl tracking-wider">
+                      {!isArmed
+                        ? "STANDBY"
+                        : participant.tapped
+                        ? "HOLDING..."
+                        : "HOLD TO UNLOCK"}
+                    </span>
+                    <span className="mt-1 px-4 text-[11px] font-semibold opacity-80">
+                      {!isArmed
+                        ? "Waiting for host"
+                        : participant.tapped
+                        ? "Do not let go!"
+                        : "Press & hold together"}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!isArmed}
+                    onClick={() => setTappedState(!participant.tapped)}
+                    className={`relative flex h-56 w-56 touch-manipulation select-none flex-col items-center justify-center rounded-full border-4 text-center font-extrabold transition-all duration-150 ${
+                      !isArmed
+                        ? "cursor-not-allowed border-[#21262d] bg-[#121820] text-[#6e7681]"
+                        : participant.tapped
+                        ? "scale-95 border-[#56d364] bg-[#3fb950] text-[#0d1117] shadow-[0_0_52px_rgba(86,211,100,0.7)]"
+                        : "border-[#ff7b72] bg-[#ff7b72] text-[#0d1117] shadow-[0_0_46px_rgba(255,123,114,0.55)] active:scale-95"
+                    }`}
+                  >
+                    {participant.tapped ? (
+                      <Unlock className="mb-2 h-12 w-12" />
+                    ) : (
+                      <Lock className="mb-2 h-12 w-12" />
+                    )}
+                    <span className="px-3 text-xl tracking-wider">
+                      {!isArmed
+                        ? "STANDBY"
+                        : participant.tapped
+                        ? "UNLOCKED!"
+                        : "TAP TO UNLOCK"}
+                    </span>
+                    <span className="mt-1 px-4 text-[11px] font-semibold opacity-80">
+                      {!isArmed
+                        ? "Waiting for host"
+                        : participant.tapped
+                        ? "Tap again to cancel"
+                        : "Tap when ready"}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Live Ready Pill */}
+              <div className="rounded border border-[#30363d] bg-[#0d1117] px-4 py-2 text-xs font-bold text-[#e6edf3]">
+                {!isArmed ? (
+                  <span className="text-[#79c0ff]">
+                    {joinedCount} / {requiredPhones} phones in lobby
+                  </span>
+                ) : remainingNeeded > 0 ? (
+                  <span>
+                    <span className="text-[#56d364]">
+                      {tappedCount} / {requiredPhones} ready
+                    </span>{" "}
+                    — Waiting for {remainingNeeded} more…
+                  </span>
+                ) : (
+                  <span className="text-[#56d364]">ALL PHONES READY!</span>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </TerminalShell>
     </div>
   );
@@ -676,7 +671,7 @@ export default function JoinPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-dvh items-center justify-center bg-[#0b141a] font-mono text-sm text-[#56d364]">
+        <div className="flex min-h-dvh items-center justify-center bg-[#0d1117] font-mono text-sm text-[#56d364]">
           $ loading join terminal...
         </div>
       }
