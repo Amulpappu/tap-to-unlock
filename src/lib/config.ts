@@ -3,12 +3,15 @@
 // ============================================================================
 
 /**
- * Group photo shown during the 2.5s Pixel Reveal animation.
+ * Group reveal photos shown sequentially (2.5s pixel reveal + 6s hold each).
  */
-export const GROUP_PHOTO_URL = "/media/Cyber-B-Group-Photos.png";
+export const REVEAL_PHOTOS = [
+  "/media/reveal-1-class-wall.jpg",
+  "/media/reveal-2-group-photos.jpg",
+] as const;
 
 /**
- * Christmas class video played right after the photo pixel-reveal completes.
+ * Christmas class video played right after the reveal photos complete.
  */
 export const VIDEO_URL = "/media/Christmas-Class-Video-TV.mp4";
 
@@ -28,11 +31,14 @@ export const CLASS_HEADER_COMMENT =
 export const TERMINAL_PROMPT = "root@rathinam:~/christmas$";
 export const TERMINAL_WINDOW_TITLE = "root@rathinam: ~/christmas — CLAUDE CMD";
 
-/** Duration of the pixel-to-sharp reveal animation (ms) */
+/** Maximum selectable phones on /host */
+export const MAX_PHONES = 60;
+
+/** Duration of each pixel-to-sharp reveal animation (ms) */
 export const PIXEL_REVEAL_DURATION_MS = 2500;
 
-/** Extra pause showing the crisp photo + watermark before transitioning to the video (ms) */
-export const PHOTO_HOLD_AFTER_REVEAL_MS = 2200;
+/** Hold duration showing each crisp photo before advancing (ms) */
+export const PHOTO_HOLD_AFTER_REVEAL_MS = 6000;
 
 /** Countdown duration in COUNTDOWN mode (ms) */
 export const COUNTDOWN_DURATION_MS = 3000;

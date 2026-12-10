@@ -20,7 +20,7 @@ import { CodeChristmasTree } from "@/components/CodeChristmasTree";
 import { SetupBanner } from "@/components/SetupBanner";
 import { TerminalShell } from "@/components/TerminalShell";
 import { UnlockSequence } from "@/components/UnlockSequence";
-import { COUNTDOWN_DURATION_MS } from "@/lib/config";
+import { COUNTDOWN_DURATION_MS, MAX_PHONES } from "@/lib/config";
 import { playCountdownTick, playTapBeep, primeAudio } from "@/lib/audio";
 import {
   generateSessionCode,
@@ -103,7 +103,7 @@ export default function HostPage() {
         .from("sessions")
         .insert({
           id: newId,
-          required_phones: Math.max(1, requiredPhones),
+          required_phones: Math.min(MAX_PHONES, Math.max(1, requiredPhones)),
           mode,
           status: "lobby",
           countdown_ends_at: null,
@@ -475,7 +475,10 @@ export default function HostPage() {
     }
   };
 
-  const requiredPhones = session?.required_phones ?? 6;
+  const requiredPhones = Math.min(
+    MAX_PHONES,
+    Math.max(1, session?.required_phones ?? 6)
+  );
   const isUnlocked = session?.status === "unlocked";
   const isArmed = session?.status === "armed";
 
@@ -489,8 +492,26 @@ export default function HostPage() {
     Math.round((joinedCount / Math.max(1, requiredPhones)) * 100)
   );
 
-  // Cap icon slots visually to 16 so large numbers stay crisp
-  const phoneSlotCount = Math.min(requiredPhones, 16);
+  // Show ALL required phones (up to MAX_PHONES = 60), shrinking icons when > 12
+  const phoneSlotCount = requiredPhones;
+  const phoneIconBoxClass =
+    phoneSlotCount > 30
+      ? "h-6 w-6 rounded"
+      : phoneSlotCount > 12
+      ? "h-7 w-7 rounded"
+      : "h-9 w-9 rounded-md";
+  const phoneIconSvgClass =
+    phoneSlotCount > 30
+      ? "h-3 w-3"
+      : phoneSlotCount > 12
+      ? "h-3.5 w-3.5"
+      : "h-4 w-4";
+  const phoneGridColsClass =
+    phoneSlotCount > 36
+      ? "grid-cols-10 sm:grid-cols-12"
+      : phoneSlotCount > 12
+      ? "grid-cols-8 sm:grid-cols-10"
+      : "grid-cols-6";
 
   return (
     <div className="relative min-h-dvh bg-[#0d1117]">
@@ -594,13 +615,19 @@ export default function HostPage() {
                           <input
                             type="number"
                             min={1}
-                            max={200}
+                            max={MAX_PHONES}
                             disabled={isArmed}
                             value={requiredPhones}
                             onChange={(e) => {
                               const val = parseInt(e.target.value, 10);
-                              if (!Number.isNaN(val) && val >= 1) {
-                                updateSessionSettings({ required_phones: val });
+                              if (!Number.isNaN(val)) {
+                                const clamped = Math.min(
+                                  MAX_PHONES,
+                                  Math.max(1, val)
+                                );
+                                updateSessionSettings({
+                                  required_phones: clamped,
+                                });
                               }
                             }}
                             aria-label="Required phones count"
@@ -613,10 +640,13 @@ export default function HostPage() {
 
                         <button
                           type="button"
-                          disabled={isArmed}
+                          disabled={isArmed || requiredPhones >= MAX_PHONES}
                           onClick={() =>
                             updateSessionSettings({
-                              required_phones: requiredPhones + 1,
+                              required_phones: Math.min(
+                                MAX_PHONES,
+                                requiredPhones + 1
+                              ),
                             })
                           }
                           aria-label="Increase required phones"
@@ -630,12 +660,15 @@ export default function HostPage() {
                             type="button"
                             onClick={() =>
                               updateSessionSettings({
-                                required_phones: joinedCount,
+                                required_phones: Math.min(
+                                  MAX_PHONES,
+                                  Math.max(1, joinedCount)
+                                ),
                               })
                             }
                             className="rounded border border-[#79c0ff]/40 bg-[#79c0ff]/10 px-2.5 py-2 text-[11px] font-semibold text-[#79c0ff] transition hover:bg-[#79c0ff]/20"
                           >
-                            SET {pad2(joinedCount)}
+                            SET {pad2(Math.min(MAX_PHONES, joinedCount))}
                           </button>
                         )}
                       </div>
@@ -879,9 +912,11 @@ export default function HostPage() {
                   </div>
                 </div>
 
-                {/* Row of Phone Icons that light up green as real phones join */}
+                {/* Grid of Phone Icons (shows all required phones up to 60, shrinking when > 12) */}
                 <div className="w-full border-y border-[#21262d] py-3">
-                  <div className="flex flex-wrap items-center justify-center gap-2">
+                  <div
+                    className={`grid place-items-center gap-1.5 ${phoneGridColsClass}`}
+                  >
                     {Array.from({ length: phoneSlotCount }, (_, idx) => {
                       const p = participants[idx];
                       const isJoined = Boolean(p);
@@ -896,23 +931,18 @@ export default function HostPage() {
                               ? `phone_${pad2(idx + 1)} connected`
                               : `slot ${pad2(idx + 1)} empty`
                           }
-                          className={`flex h-9 w-9 items-center justify-center rounded-md border transition-all duration-300 ${
+                          className={`flex items-center justify-center border transition-all duration-300 ${phoneIconBoxClass} ${
                             isTapped
-                              ? "border-[#56d364] bg-[#3fb950]/25 text-[#56d364] shadow-[0_0_14px_rgba(86,211,100,0.6)]"
+                              ? "border-[#56d364] bg-[#3fb950]/25 text-[#56d364] shadow-[0_0_12px_rgba(86,211,100,0.6)]"
                               : isJoined
-                              ? "border-[#3fb950]/80 bg-[#3fb950]/15 text-[#3fb950] shadow-[0_0_10px_rgba(63,185,80,0.35)]"
+                              ? "border-[#3fb950]/80 bg-[#3fb950]/15 text-[#3fb950] shadow-[0_0_8px_rgba(63,185,80,0.35)]"
                               : "border-[#21262d] bg-[#0d1117] text-[#30363d]"
                           }`}
                         >
-                          <Smartphone className="h-4 w-4" />
+                          <Smartphone className={phoneIconSvgClass} />
                         </div>
                       );
                     })}
-                    {requiredPhones > phoneSlotCount && (
-                      <span className="text-[11px] font-bold text-[#6e7681]">
-                        +{requiredPhones - phoneSlotCount}
-                      </span>
-                    )}
                   </div>
                 </div>
 

@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Film, Image as ImageIcon, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ChevronRight, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import {
-  GROUP_PHOTO_URL,
   PHOTO_HOLD_AFTER_REVEAL_MS,
   PIXEL_REVEAL_DURATION_MS,
+  REVEAL_PHOTOS,
   TREE_LOOP_VIDEO_URL,
   VIDEO_URL,
   WATERMARK_SUBTITLE,
@@ -26,6 +26,13 @@ interface UnlockSequenceProps {
 
 type Stage = "revealing" | "photo_hold" | "video" | "tree_loop";
 
+interface SyncPayload {
+  stage: Stage;
+  photoIndex: number;
+}
+
+const PHOTO_SLOT_MS = PIXEL_REVEAL_DURATION_MS + PHOTO_HOLD_AFTER_REVEAL_MS;
+
 export function UnlockSequence({
   sessionId,
   unlockedAt,
@@ -35,51 +42,64 @@ export function UnlockSequence({
   onReset,
 }: UnlockSequenceProps) {
   const [stage, setStage] = useState<Stage>("revealing");
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [photoLoaded, setPhotoLoaded] = useState(false);
+  const [loadedPhotos, setLoadedPhotos] = useState<Record<number, boolean>>({});
   const [needsUserPlay, setNeedsUserPlay] = useState(false);
   const [videoMutedFallback, setVideoMutedFallback] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const imgsRef = useRef<Record<number, HTMLImageElement>>({});
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const loopVideoRef = useRef<HTMLVideoElement | null>(null);
   const syncChannelRef = useRef<ReturnType<
     ReturnType<typeof getSupabaseClient>["channel"]
   > | null>(null);
   const fanfareFiredRef = useRef(false);
-  const switchedToLoopRef = useRef(false);
+  const stageStartRef = useRef<number>(Date.now());
+  const stageRef = useRef<Stage>("revealing");
+  const photoIndexRef = useRef<number>(0);
 
-  const switchToTreeLoop = useCallback((broadcast: boolean) => {
-    if (switchedToLoopRef.current) return;
-    switchedToLoopRef.current = true;
+  stageRef.current = stage;
+  photoIndexRef.current = photoIndex;
 
-    // Pause class video immediately
-    if (videoRef.current) {
-      videoRef.current.pause();
-    }
-
-    // Ensure preloaded loop video is playing immediately (no fade, no black gap)
-    if (loopVideoRef.current) {
-      loopVideoRef.current.muted = true;
-      loopVideoRef.current.loop = true;
-      loopVideoRef.current.play().catch(() => {});
-    }
-
-    setStage("tree_loop");
-
-    if (broadcast && syncChannelRef.current) {
-      syncChannelRef.current
-        .send({
-          type: "broadcast",
-          event: "tree_loop",
-          payload: { at: Date.now() },
-        })
-        .catch(() => {});
-    }
+  const broadcastStage = useCallback((nextStage: Stage, nextPhotoIndex: number) => {
+    if (!syncChannelRef.current) return;
+    syncChannelRef.current
+      .send({
+        type: "broadcast",
+        event: "stage_sync",
+        payload: { stage: nextStage, photoIndex: nextPhotoIndex } satisfies SyncPayload,
+      })
+      .catch(() => {});
   }, []);
 
-  // Subscribe to Realtime broadcast channel so host & phones switch to tree loop in sync
+  const transitionTo = useCallback(
+    (nextStage: Stage, nextPhotoIndex: number, shouldBroadcast: boolean) => {
+      if (nextStage === "tree_loop") {
+        if (videoRef.current) {
+          videoRef.current.pause();
+        }
+        if (loopVideoRef.current) {
+          loopVideoRef.current.muted = true;
+          loopVideoRef.current.loop = true;
+          loopVideoRef.current.play().catch(() => {});
+        }
+      }
+
+      stageStartRef.current = Date.now();
+      setPhotoIndex(nextPhotoIndex);
+      setStage(nextStage);
+      setProgress(nextStage === "revealing" ? 0 : 1);
+
+      if (shouldBroadcast) {
+        broadcastStage(nextStage, nextPhotoIndex);
+      }
+    },
+    [broadcastStage]
+  );
+
+  // Subscribe to Realtime broadcast channel so host & phones stay synced on every photo & video step
   useEffect(() => {
     if (!sessionId || !isSupabaseConfigured) return;
 
@@ -90,8 +110,14 @@ export function UnlockSequence({
           broadcast: { self: false },
         },
       })
+      .on("broadcast", { event: "stage_sync" }, ({ payload }) => {
+        const data = payload as Partial<SyncPayload>;
+        if (!data?.stage) return;
+        const idx = typeof data.photoIndex === "number" ? data.photoIndex : 0;
+        transitionTo(data.stage, idx, false);
+      })
       .on("broadcast", { event: "tree_loop" }, () => {
-        switchToTreeLoop(false);
+        transitionTo("tree_loop", REVEAL_PHOTOS.length - 1, false);
       })
       .subscribe();
 
@@ -101,7 +127,7 @@ export function UnlockSequence({
       syncChannelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [sessionId, switchToTreeLoop]);
+  }, [sessionId, transitionTo]);
 
   // Fire sound + vibration once on entering unlock sequence
   useEffect(() => {
@@ -111,103 +137,151 @@ export function UnlockSequence({
     triggerVibrate([100, 60, 140, 60, 260]);
   }, [muted]);
 
-  // Preload group photo for pixel-reveal canvas
+  // Preload all reveal photos
   useEffect(() => {
-    const img = new window.Image();
-    img.src = GROUP_PHOTO_URL;
-    img.onload = () => {
-      imgRef.current = img;
-      setPhotoLoaded(true);
-    };
-    img.onerror = () => {
-      setPhotoLoaded(false);
-    };
+    REVEAL_PHOTOS.forEach((src, idx) => {
+      const img = new window.Image();
+      img.src = src;
+      img.onload = () => {
+        imgsRef.current[idx] = img;
+        setLoadedPhotos((prev) => ({ ...prev, [idx]: true }));
+      };
+    });
   }, []);
 
-  // Synchronized timeline driven by unlockedAt timestamp
+  // Initialize stage from unlockedAt (handles late join / refresh)
   useEffect(() => {
     const startMs = unlockedAt ? new Date(unlockedAt).getTime() : Date.now();
     const now = Date.now();
-    const effectiveStart =
-      Math.abs(now - startMs) > 60000 ? now : Math.min(startMs, now);
+    const elapsed =
+      Math.abs(now - startMs) > 120000 ? 0 : Math.max(0, now - startMs);
+
+    const totalPhotosMs = REVEAL_PHOTOS.length * PHOTO_SLOT_MS;
+    if (elapsed >= totalPhotosMs) {
+      stageStartRef.current = now;
+      setPhotoIndex(REVEAL_PHOTOS.length - 1);
+      setStage("video");
+      setProgress(1);
+    } else {
+      const idx = Math.min(
+        REVEAL_PHOTOS.length - 1,
+        Math.floor(elapsed / PHOTO_SLOT_MS)
+      );
+      const withinSlot = elapsed - idx * PHOTO_SLOT_MS;
+      setPhotoIndex(idx);
+      if (withinSlot < PIXEL_REVEAL_DURATION_MS) {
+        stageStartRef.current = now - withinSlot;
+        setStage("revealing");
+        setProgress(withinSlot / PIXEL_REVEAL_DURATION_MS);
+      } else {
+        stageStartRef.current = now - (withinSlot - PIXEL_REVEAL_DURATION_MS);
+        setStage("photo_hold");
+        setProgress(1);
+      }
+    }
+  }, [unlockedAt]);
+
+  // Pixel reveal animation loop (contain-fit on dark background, zero cropping) + auto-advance
+  useEffect(() => {
+    if (stage !== "revealing" && stage !== "photo_hold") return;
 
     let rafId = 0;
 
     const tick = () => {
-      if (switchedToLoopRef.current) return;
+      const elapsed = Math.max(0, Date.now() - stageStartRef.current);
 
-      const elapsed = Math.max(0, Date.now() - effectiveStart);
-      const p = Math.min(1, elapsed / PIXEL_REVEAL_DURATION_MS);
-      setProgress(p);
+      if (stage === "revealing") {
+        const p = Math.min(1, elapsed / PIXEL_REVEAL_DURATION_MS);
+        setProgress(p);
 
-      // Render pixelated canvas frame while revealing
-      const canvas = canvasRef.current;
-      const img = imgRef.current;
-      if (canvas && img && p < 1) {
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          const rect = canvas.getBoundingClientRect();
-          const w = Math.max(320, Math.floor(rect.width));
-          const h = Math.max(180, Math.floor(rect.height));
-          if (canvas.width !== w || canvas.height !== h) {
-            canvas.width = w;
-            canvas.height = h;
-          }
-
-          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-          const sampleW = Math.max(
-            14,
-            Math.round(14 + Math.pow(eased, 2.2) * (w - 14))
-          );
-          const sampleH = Math.max(8, Math.round((sampleW / w) * h));
-
-          const offscreen = document.createElement("canvas");
-          offscreen.width = sampleW;
-          offscreen.height = sampleH;
-          const offCtx = offscreen.getContext("2d");
-
-          if (offCtx) {
-            const imgAspect = img.naturalWidth / img.naturalHeight;
-            const boxAspect = w / h;
-            let sx = 0;
-            let sy = 0;
-            let sw = img.naturalWidth;
-            let sh = img.naturalHeight;
-            if (imgAspect > boxAspect) {
-              sw = img.naturalHeight * boxAspect;
-              sx = (img.naturalWidth - sw) / 2;
-            } else {
-              sh = img.naturalWidth / boxAspect;
-              sy = (img.naturalHeight - sh) / 2;
+        const canvas = canvasRef.current;
+        const img = imgsRef.current[photoIndex];
+        if (canvas && img && p < 1) {
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            const rect = canvas.getBoundingClientRect();
+            const w = Math.max(320, Math.floor(rect.width));
+            const h = Math.max(180, Math.floor(rect.height));
+            if (canvas.width !== w || canvas.height !== h) {
+              canvas.width = w;
+              canvas.height = h;
             }
 
-            offCtx.imageSmoothingEnabled = false;
-            offCtx.drawImage(img, sx, sy, sw, sh, 0, 0, sampleW, sampleH);
+            // Contain-fit math so there is zero cropping and exact alignment with object-contain
+            const imgAspect = img.naturalWidth / img.naturalHeight;
+            const boxAspect = w / h;
+            let drawW = w;
+            let drawH = h;
+            let offsetX = 0;
+            let offsetY = 0;
+            if (imgAspect > boxAspect) {
+              drawH = Math.round(w / imgAspect);
+              offsetY = Math.round((h - drawH) / 2);
+            } else {
+              drawW = Math.round(h * imgAspect);
+              offsetX = Math.round((w - drawW) / 2);
+            }
 
-            ctx.imageSmoothingEnabled = false;
-            ctx.clearRect(0, 0, w, h);
-            ctx.drawImage(offscreen, 0, 0, sampleW, sampleH, 0, 0, w, h);
+            const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+            const sampleW = Math.max(
+              14,
+              Math.round(14 + Math.pow(eased, 2.2) * (drawW - 14))
+            );
+            const sampleH = Math.max(
+              8,
+              Math.round((sampleW / Math.max(1, drawW)) * drawH)
+            );
+
+            const offscreen = document.createElement("canvas");
+            offscreen.width = sampleW;
+            offscreen.height = sampleH;
+            const offCtx = offscreen.getContext("2d");
+
+            if (offCtx) {
+              offCtx.imageSmoothingEnabled = false;
+              offCtx.drawImage(img, 0, 0, sampleW, sampleH);
+
+              ctx.fillStyle = "#070d11";
+              ctx.fillRect(0, 0, w, h);
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(
+                offscreen,
+                0,
+                0,
+                sampleW,
+                sampleH,
+                offsetX,
+                offsetY,
+                drawW,
+                drawH
+              );
+            }
           }
         }
-      }
 
-      if (elapsed < PIXEL_REVEAL_DURATION_MS) {
-        setStage("revealing");
+        if (elapsed >= PIXEL_REVEAL_DURATION_MS) {
+          stageStartRef.current = Date.now();
+          setProgress(1);
+          setStage("photo_hold");
+          return;
+        }
         rafId = requestAnimationFrame(tick);
-      } else if (
-        elapsed <
-        PIXEL_REVEAL_DURATION_MS + PHOTO_HOLD_AFTER_REVEAL_MS
-      ) {
-        setStage("photo_hold");
+      } else if (stage === "photo_hold") {
+        if (elapsed >= PHOTO_HOLD_AFTER_REVEAL_MS) {
+          if (photoIndex + 1 < REVEAL_PHOTOS.length) {
+            transitionTo("revealing", photoIndex + 1, isHost);
+          } else {
+            transitionTo("video", photoIndex, isHost);
+          }
+          return;
+        }
         rafId = requestAnimationFrame(tick);
-      } else {
-        setStage("video");
       }
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [unlockedAt, photoLoaded]);
+  }, [stage, photoIndex, loadedPhotos, isHost, transitionTo]);
 
   // Auto-play class video when stage switches to 'video' and ensure loop video is preloaded
   useEffect(() => {
@@ -252,9 +326,18 @@ export function UnlockSequence({
     }
   }, [stage]);
 
+  const handleNextStep = () => {
+    if (stage === "revealing" || stage === "photo_hold") {
+      if (photoIndex + 1 < REVEAL_PHOTOS.length) {
+        transitionTo("revealing", photoIndex + 1, isHost);
+      } else {
+        transitionTo("video", photoIndex, isHost);
+      }
+    }
+  };
+
   const handleClassVideoEnded = () => {
-    // Host broadcasts so all phones switch together; phones also switch immediately locally
-    switchToTreeLoop(isHost);
+    transitionTo("tree_loop", REVEAL_PHOTOS.length - 1, isHost);
   };
 
   const handleManualPlay = async () => {
@@ -286,6 +369,8 @@ export function UnlockSequence({
 
   const blurPx = Math.max(0, Math.round((1 - progress) * 18));
   const isVideoOrLoop = stage === "video" || stage === "tree_loop";
+  const currentPhotoUrl = REVEAL_PHOTOS[photoIndex] ?? REVEAL_PHOTOS[0];
+  const hasMorePhotos = photoIndex + 1 < REVEAL_PHOTOS.length;
 
   return (
     <div className="relative w-full">
@@ -310,9 +395,11 @@ export function UnlockSequence({
           <span>[ ACCESS GRANTED ]</span>
           <span className="hidden text-xs font-normal tracking-normal text-[#79c0ff] sm:inline">
             {stage === "revealing"
-              ? `decrypting_group_photo.png (${Math.round(progress * 100)}%)`
+              ? `decrypting_photo_${photoIndex + 1}/${REVEAL_PHOTOS.length} (${Math.round(progress * 100)}%)`
               : stage === "photo_hold"
-              ? "photo_decrypted.ok :: launching christmas_video.mp4..."
+              ? `photo_${photoIndex + 1}/${REVEAL_PHOTOS.length} decrypted :: ${
+                  hasMorePhotos ? "next photo queued..." : "launching class video..."
+                }`
               : stage === "video"
               ? "playing Christmas-Class-Video-TV.mp4"
               : "looping Christmas-Tree-Loop.mp4 :: MERRY CHRISTMAS"}
@@ -320,28 +407,16 @@ export function UnlockSequence({
         </div>
 
         <div className="flex items-center gap-2">
-          {!isVideoOrLoop ? (
+          {!isVideoOrLoop && (
             <button
               type="button"
-              onClick={() => setStage("video")}
-              className="inline-flex items-center gap-1.5 rounded border border-[#1e3440] bg-[#0b141a]/80 px-2.5 py-1 text-xs text-[#8b949e] transition hover:border-[#3fb950]/60 hover:text-[#e6edf3]"
+              onClick={handleNextStep}
+              className="inline-flex items-center gap-1 rounded border border-[#3fb950]/60 bg-[#3fb950]/15 px-3 py-1 text-xs font-bold text-[#56d364] transition hover:bg-[#3fb950] hover:text-[#0d1117]"
             >
-              <Film className="h-3.5 w-3.5" />
-              Skip to Video
+              <span>&gt; NEXT</span>
+              <ChevronRight className="h-3.5 w-3.5" />
             </button>
-          ) : stage === "video" ? (
-            <button
-              type="button"
-              onClick={() => {
-                setProgress(1);
-                setStage("photo_hold");
-              }}
-              className="inline-flex items-center gap-1.5 rounded border border-[#1e3440] bg-[#0b141a]/80 px-2.5 py-1 text-xs text-[#8b949e] transition hover:border-[#3fb950]/60 hover:text-[#e6edf3]"
-            >
-              <ImageIcon className="h-3.5 w-3.5" />
-              View Photo
-            </button>
-          ) : null}
+          )}
 
           {isHost && onReset && (
             <button
@@ -356,21 +431,22 @@ export function UnlockSequence({
         </div>
       </div>
 
-      {/* Stage 1 & 2: Pixel Reveal Group Photo + Watermark */}
+      {/* Stage 1 & 2: Sequential Pixel Reveal Photos (object-contain, no cropping, bottom-left badge only) */}
       {!isVideoOrLoop && (
         <div className="cmd-subpanel relative overflow-hidden rounded-xl border-[#3fb950]/40">
           <div className="relative aspect-[16/10] w-full bg-[#070d11] sm:aspect-[16/9]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={GROUP_PHOTO_URL}
-              alt="B.E. CSE (Cyber Security) - B Group Photo"
-              className="h-full w-full object-cover transition-[filter] duration-150"
+              key={currentPhotoUrl}
+              src={currentPhotoUrl}
+              alt={`Reveal photo ${photoIndex + 1}`}
+              className="h-full w-full object-contain transition-[filter] duration-150"
               style={{
                 filter: stage === "revealing" ? `blur(${blurPx}px)` : "none",
               }}
             />
 
-            {stage === "revealing" && photoLoaded && (
+            {stage === "revealing" && loadedPhotos[photoIndex] && (
               <canvas
                 ref={canvasRef}
                 className="pointer-events-none absolute inset-0 h-full w-full"
@@ -378,21 +454,9 @@ export function UnlockSequence({
               />
             )}
 
-            {/* Semi-transparent RATHINAM + B.E. CSE (Cyber Security) - B Watermark */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-t from-black/65 via-transparent to-black/25 p-4 text-center">
-              <div className="select-none opacity-35">
-                <p className="text-2xl font-extrabold tracking-[0.28em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] sm:text-5xl">
-                  {WATERMARK_TITLE}
-                </p>
-                <p className="mt-1 text-xs font-semibold tracking-[0.16em] text-[#e6edf3] drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] sm:text-lg">
-                  {WATERMARK_SUBTITLE}
-                </p>
-              </div>
-            </div>
-
-            {/* Bottom corner badge watermark */}
+            {/* Small bottom-left badge only (no big centered watermark) */}
             <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2 sm:bottom-5 sm:left-5 sm:right-5">
-              <div className="rounded-md border border-white/20 bg-black/55 px-3 py-1.5 backdrop-blur-sm">
+              <div className="rounded-md border border-white/20 bg-black/60 px-3 py-1.5 backdrop-blur-sm">
                 <p className="text-xs font-extrabold tracking-[0.2em] text-[#ff7b72] sm:text-sm">
                   {WATERMARK_TITLE}
                 </p>
@@ -401,15 +465,11 @@ export function UnlockSequence({
                 </p>
               </div>
 
-              {stage === "revealing" ? (
-                <div className="rounded-md border border-[#3fb950]/40 bg-black/70 px-3 py-1.5 text-xs font-semibold text-[#56d364]">
-                  DECRYPTING... {Math.round(progress * 100)}%
-                </div>
-              ) : (
-                <div className="rounded-md border border-[#3fb950]/50 bg-black/70 px-3 py-1.5 text-xs font-semibold text-[#56d364]">
-                  MERRY CHRISTMAS 🎄 LOADING VIDEO...
-                </div>
-              )}
+              <div className="rounded-md border border-[#3fb950]/45 bg-black/70 px-3 py-1.5 text-xs font-semibold text-[#56d364]">
+                {stage === "revealing"
+                  ? `PHOTO ${photoIndex + 1}/${REVEAL_PHOTOS.length} :: ${Math.round(progress * 100)}%`
+                  : `PHOTO ${photoIndex + 1}/${REVEAL_PHOTOS.length}`}
+              </div>
             </div>
           </div>
 
@@ -426,7 +486,6 @@ export function UnlockSequence({
       {isVideoOrLoop && (
         <div className="cmd-subpanel relative overflow-hidden rounded-xl border-[#3fb950]/45">
           <div className="relative aspect-video w-full bg-black">
-            {/* Preloaded & running underneath so switching on "ended" has zero black gap and zero fade */}
             <video
               ref={loopVideoRef}
               src={TREE_LOOP_VIDEO_URL}
@@ -438,7 +497,6 @@ export function UnlockSequence({
               className="absolute inset-0 z-0 h-full w-full object-cover"
             />
 
-            {/* Main Christmas Class Video stacked on top; instantly hidden on ended */}
             <video
               ref={videoRef}
               src={VIDEO_URL}
@@ -454,7 +512,6 @@ export function UnlockSequence({
               }
             />
 
-            {/* Subtle top-right watermark */}
             <div className="pointer-events-none absolute right-3 top-3 z-20 rounded bg-black/45 px-2.5 py-1 text-right backdrop-blur-xs">
               <p className="text-[10px] font-bold tracking-[0.18em] text-white/75 sm:text-xs">
                 {WATERMARK_TITLE}
@@ -464,7 +521,6 @@ export function UnlockSequence({
               </p>
             </div>
 
-            {/* If mobile browser blocked autoplay on class video */}
             {stage === "video" && needsUserPlay && (
               <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 backdrop-blur-xs">
                 <button
@@ -478,7 +534,6 @@ export function UnlockSequence({
               </div>
             )}
 
-            {/* If class video started muted due to browser autoplay policy */}
             {stage === "video" && !needsUserPlay && (videoMutedFallback || muted) && (
               <button
                 type="button"
