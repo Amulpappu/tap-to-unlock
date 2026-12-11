@@ -1,0 +1,296 @@
+[
+    {
+        "id":  "rtc2026bcy001-lavanya-r",
+        "name":  "LAVANYA R",
+        "rtc":  "RTC2026BCY001",
+        "photo":  "/students/RTC2026BCY001-LAVANYA-R.jpg"
+    },
+    {
+        "id":  "rtc2026bcy004-pradosh-r",
+        "name":  "PRADOSH R",
+        "rtc":  "RTC2026BCY004",
+        "photo":  "/students/RTC2026BCY004-PRADOSH-R.jpg"
+    },
+    {
+        "id":  "rtc2026bcy005-kirthick-t",
+        "name":  "KIRTHICK T",
+        "rtc":  "RTC2026BCY005",
+        "photo":  "/students/RTC2026BCY005-KIRTHICK-T.jpg"
+    },
+    {
+        "id":  "rtc2026bcy009-prayag-a-s",
+        "name":  "PRAYAG A S",
+        "rtc":  "RTC2026BCY009",
+        "photo":  "/students/RTC2026BCY009-PRAYAG-A-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy015-jillianraj-m",
+        "name":  "JILLIANRAJ M",
+        "rtc":  "RTC2026BCY015",
+        "photo":  "/students/RTC2026BCY015-JILLIANRAJ-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy017-malvin-l",
+        "name":  "MALVIN L",
+        "rtc":  "RTC2026BCY017",
+        "photo":  "/students/RTC2026BCY017-MALVIN-L.jpg"
+    },
+    {
+        "id":  "rtc2026bcy025-mohamed-zakariya-i",
+        "name":  "MOHAMED ZAKARIYA I",
+        "rtc":  "RTC2026BCY025",
+        "photo":  "/students/RTC2026BCY025-MOHAMED-ZAKARIYA-I.jpg"
+    },
+    {
+        "id":  "rtc2026bcy030-poojasri-m",
+        "name":  "POOJASRI M",
+        "rtc":  "RTC2026BCY030",
+        "photo":  "/students/RTC2026BCY030-POOJASRI-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy032-john-christ-s",
+        "name":  "JOHN CHRIST S",
+        "rtc":  "RTC2026BCY032",
+        "photo":  "/students/RTC2026BCY032-JOHN-CHRIST-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy046-pradeep-kumar-b",
+        "name":  "PRADEEP KUMAR B",
+        "rtc":  "RTC2026BCY046",
+        "photo":  "/students/RTC2026BCY046-PRADEEP-KUMAR-B.jpg"
+    },
+    {
+        "id":  "rtc2026bcy048-kamalesh-m",
+        "name":  "KAMALESH M",
+        "rtc":  "RTC2026BCY048",
+        "photo":  "/students/RTC2026BCY048-KAMALESH-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy049-murugan-m",
+        "name":  "MURUGAN M",
+        "rtc":  "RTC2026BCY049",
+        "photo":  "/students/RTC2026BCY049-MURUGAN-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy054-navaneetha-yogesh-k",
+        "name":  "NAVANEETHA YOGESH K",
+        "rtc":  "RTC2026BCY054",
+        "photo":  "/students/RTC2026BCY054-NAVANEETHA-YOGESH-K.jpg"
+    },
+    {
+        "id":  "rtc2026bcy055-kishore-m-s",
+        "name":  "KISHORE M S",
+        "rtc":  "RTC2026BCY055",
+        "photo":  "/students/RTC2026BCY055-KISHORE-M-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy056-madhumithra-m",
+        "name":  "MADHUMITHRA M",
+        "rtc":  "RTC2026BCY056",
+        "photo":  "/students/RTC2026BCY056-MADHUMITHRA-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy058-mahasree-k-s",
+        "name":  "MAHASREE K S",
+        "rtc":  "RTC2026BCY058",
+        "photo":  "/students/RTC2026BCY058-MAHASREE-K-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy059-khazana-rimas-h-m",
+        "name":  "KHAZANA RIMAS H M",
+        "rtc":  "RTC2026BCY059",
+        "photo":  "/students/RTC2026BCY059-KHAZANA-RIMAS-H-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy068-mukesh-v",
+        "name":  "MUKESH V",
+        "rtc":  "RTC2026BCY068",
+        "photo":  "/students/RTC2026BCY068-MUKESH-V.jpg"
+    },
+    {
+        "id":  "rtc2026bcy069-nandhini-s",
+        "name":  "NANDHINI S",
+        "rtc":  "RTC2026BCY069",
+        "photo":  "/students/RTC2026BCY069-NANDHINI-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy071-mohint-s",
+        "name":  "MOHINT S",
+        "rtc":  "RTC2026BCY071",
+        "photo":  "/students/RTC2026BCY071-MOHINT-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy071-mohinth-s",
+        "name":  "MOHINTH S",
+        "rtc":  "RTC2026BCY071",
+        "photo":  "/students/RTC2026BCY071-MOHINTH-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy077-lohith-k",
+        "name":  "LOHITH K",
+        "rtc":  "RTC2026BCY077",
+        "photo":  "/students/RTC2026BCY077-LOHITH-K.jpg"
+    },
+    {
+        "id":  "rtc2026bcy079-mohammed-afzal-s",
+        "name":  "MOHAMMED AFZAL S",
+        "rtc":  "RTC2026BCY079",
+        "photo":  "/students/RTC2026BCY079-MOHAMMED-AFZAL-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy082-keshav-pranav-m-r",
+        "name":  "KESHAV PRANAV M R",
+        "rtc":  "RTC2026BCY082",
+        "photo":  "/students/RTC2026BCY082-KESHAV-PRANAV-M-R.jpg"
+    },
+    {
+        "id":  "rtc2026bcy082-keshav-pranav-m-r-2",
+        "name":  "KESHAV PRANAV M R (2)",
+        "rtc":  "RTC2026BCY082",
+        "photo":  "/students/RTC2026BCY082-KESHAV-PRANAV-M-R-2.jpg"
+    },
+    {
+        "id":  "rtc2026bcy083-mano-maruthi-n",
+        "name":  "MANO MARUTHI N",
+        "rtc":  "RTC2026BCY083",
+        "photo":  "/students/RTC2026BCY083-MANO-MARUTHI-N.jpg"
+    },
+    {
+        "id":  "rtc2026bcy087-karthik-v",
+        "name":  "KARTHIK V",
+        "rtc":  "RTC2026BCY087",
+        "photo":  "/students/RTC2026BCY087-KARTHIK-V.jpg"
+    },
+    {
+        "id":  "rtc2026bcy090-kumar-c",
+        "name":  "KUMAR C",
+        "rtc":  "RTC2026BCY090",
+        "photo":  "/students/RTC2026BCY090-KUMAR-C.jpg"
+    },
+    {
+        "id":  "rtc2026bcy094-manikandan-m",
+        "name":  "MANIKANDAN M",
+        "rtc":  "RTC2026BCY094",
+        "photo":  "/students/RTC2026BCY094-MANIKANDAN-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy096-mohith-a-r",
+        "name":  "MOHITH A R",
+        "rtc":  "RTC2026BCY096",
+        "photo":  "/students/RTC2026BCY096-MOHITH-A-R.jpg"
+    },
+    {
+        "id":  "rtc2026bcy103-kavya-k",
+        "name":  "KAVYA K",
+        "rtc":  "RTC2026BCY103",
+        "photo":  "/students/RTC2026BCY103-KAVYA-K.jpg"
+    },
+    {
+        "id":  "rtc2026bcy104-naveen-muthaiyah-k",
+        "name":  "NAVEEN MUTHAIYAH K",
+        "rtc":  "RTC2026BCY104",
+        "photo":  "/students/RTC2026BCY104-NAVEEN-MUTHAIYAH-K.jpg"
+    },
+    {
+        "id":  "rtc2026bcy109-mohammed-amiesh-s",
+        "name":  "MOHAMMED AMIESH S",
+        "rtc":  "RTC2026BCY109",
+        "photo":  "/students/RTC2026BCY109-MOHAMMED-AMIESH-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy113-nigun-s",
+        "name":  "NIGUN S",
+        "rtc":  "RTC2026BCY113",
+        "photo":  "/students/RTC2026BCY113-NIGUN-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy114-kiruthika-shree-j",
+        "name":  "KIRUTHIKA SHREE J",
+        "rtc":  "RTC2026BCY114",
+        "photo":  "/students/RTC2026BCY114-KIRUTHIKA-SHREE-J.jpg"
+    },
+    {
+        "id":  "rtc2026bcy120-kaviyarasan-m",
+        "name":  "KAVIYARASAN M",
+        "rtc":  "RTC2026BCY120",
+        "photo":  "/students/RTC2026BCY120-KAVIYARASAN-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy121-manikandan-g",
+        "name":  "MANIKANDAN G",
+        "rtc":  "RTC2026BCY121",
+        "photo":  "/students/RTC2026BCY121-MANIKANDAN-G.jpg"
+    },
+    {
+        "id":  "rtc2026bcy126-monika-i",
+        "name":  "MONIKA I",
+        "rtc":  "RTC2026BCY126",
+        "photo":  "/students/RTC2026BCY126-MONIKA-I.jpg"
+    },
+    {
+        "id":  "rtc2026bcy128-pavishka-s",
+        "name":  "PAVISHKA S",
+        "rtc":  "RTC2026BCY128",
+        "photo":  "/students/RTC2026BCY128-PAVISHKA-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy129-keerthika-devi-m",
+        "name":  "KEERTHIKA DEVI M",
+        "rtc":  "RTC2026BCY129",
+        "photo":  "/students/RTC2026BCY129-KEERTHIKA-DEVI-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy131-prathisha-r",
+        "name":  "PRATHISHA R",
+        "rtc":  "RTC2026BCY131",
+        "photo":  "/students/RTC2026BCY131-PRATHISHA-R.jpg"
+    },
+    {
+        "id":  "rtc2026bcy134-prayvin-jebaraj-p",
+        "name":  "PRAYVIN JEBARAJ P",
+        "rtc":  "RTC2026BCY134",
+        "photo":  "/students/RTC2026BCY134-PRAYVIN-JEBARAJ-P.jpg"
+    },
+    {
+        "id":  "rtc2026bcy136-naren-sanjay-s",
+        "name":  "NAREN SANJAY S",
+        "rtc":  "RTC2026BCY136",
+        "photo":  "/students/RTC2026BCY136-NAREN-SANJAY-S.jpg"
+    },
+    {
+        "id":  "rtc2026bcy138-mithilesh-k",
+        "name":  "MITHILESH K",
+        "rtc":  "RTC2026BCY138",
+        "photo":  "/students/RTC2026BCY138-MITHILESH-K.jpg"
+    },
+    {
+        "id":  "rtc2026bcy139-naveen-kumar-c",
+        "name":  "NAVEEN KUMAR C",
+        "rtc":  "RTC2026BCY139",
+        "photo":  "/students/RTC2026BCY139-NAVEEN-KUMAR-C.jpg"
+    },
+    {
+        "id":  "rtc2026bcy145-madhavan-m",
+        "name":  "MADHAVAN M",
+        "rtc":  "RTC2026BCY145",
+        "photo":  "/students/RTC2026BCY145-MADHAVAN-M.jpg"
+    },
+    {
+        "id":  "rtc2026bcy160-praneesh-mp",
+        "name":  "PRANEESH MP",
+        "rtc":  "RTC2026BCY160",
+        "photo":  "/students/RTC2026BCY160-PRANEESH-MP.jpg"
+    },
+    {
+        "id":  "rtc2026bcy163-mohammed-irfan-k",
+        "name":  "MOHAMMED IRFAN K",
+        "rtc":  "RTC2026BCY163",
+        "photo":  "/students/RTC2026BCY163-MOHAMMED-IRFAN-K.jpg"
+    },
+    {
+        "id":  "mojo",
+        "name":  "MOJO",
+        "rtc":  "",
+        "photo":  "/students/MOJO.jpg"
+    }
+]
