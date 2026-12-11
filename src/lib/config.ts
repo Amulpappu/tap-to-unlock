@@ -38,7 +38,7 @@ export const MAX_PHONES = 60;
 export const PIXEL_REVEAL_DURATION_MS = 2500;
 
 /** Hold duration showing each crisp photo before advancing (ms) */
-export const PHOTO_HOLD_AFTER_REVEAL_MS = 6000;
+export const PHOTO_HOLD_AFTER_REVEAL_MS = 5000;
 
 /** Countdown duration in COUNTDOWN mode (ms) */
 export const COUNTDOWN_DURATION_MS = 3000;

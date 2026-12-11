@@ -149,106 +149,129 @@ export function UnlockSequence({
     }
   }, [unlockedAt]);
 
-  // Pixel reveal animation loop (contain-fit on black background, zero cropping) + auto-advance
+  // Pixel reveal animation loop (contain-fit on black background, zero cropping)
   useEffect(() => {
-    if (stage !== "revealing" && stage !== "photo_hold") return;
+    if (stage !== "revealing") return;
 
     let rafId = 0;
+    let done = false;
+
+    const finishReveal = () => {
+      if (done) return;
+      done = true;
+      stageStartRef.current = Date.now();
+      setProgress(1);
+      setStage("photo_hold");
+    };
+
+    const remainingReveal = Math.max(
+      0,
+      PIXEL_REVEAL_DURATION_MS - Math.max(0, Date.now() - stageStartRef.current)
+    );
+    const safetyTimer = window.setTimeout(finishReveal, remainingReveal + 50);
 
     const tick = () => {
+      if (done) return;
       const elapsed = Math.max(0, Date.now() - stageStartRef.current);
+      const p = Math.min(1, elapsed / PIXEL_REVEAL_DURATION_MS);
+      setProgress(p);
 
-      if (stage === "revealing") {
-        const p = Math.min(1, elapsed / PIXEL_REVEAL_DURATION_MS);
-        setProgress(p);
-
-        const canvas = canvasRef.current;
-        const img = imgsRef.current[photoIndex];
-        if (canvas && img && p < 1) {
-          const ctx = canvas.getContext("2d");
-          if (ctx) {
-            const rect = canvas.getBoundingClientRect();
-            const w = Math.max(320, Math.floor(rect.width));
-            const h = Math.max(180, Math.floor(rect.height));
-            if (canvas.width !== w || canvas.height !== h) {
-              canvas.width = w;
-              canvas.height = h;
-            }
-
-            const imgAspect = img.naturalWidth / img.naturalHeight;
-            const boxAspect = w / h;
-            let drawW = w;
-            let drawH = h;
-            let offsetX = 0;
-            let offsetY = 0;
-            if (imgAspect > boxAspect) {
-              drawH = Math.round(w / imgAspect);
-              offsetY = Math.round((h - drawH) / 2);
-            } else {
-              drawW = Math.round(h * imgAspect);
-              offsetX = Math.round((w - drawW) / 2);
-            }
-
-            const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-            const sampleW = Math.max(
-              14,
-              Math.round(14 + Math.pow(eased, 2.2) * (drawW - 14))
-            );
-            const sampleH = Math.max(
-              8,
-              Math.round((sampleW / Math.max(1, drawW)) * drawH)
-            );
-
-            const offscreen = document.createElement("canvas");
-            offscreen.width = sampleW;
-            offscreen.height = sampleH;
-            const offCtx = offscreen.getContext("2d");
-
-            if (offCtx) {
-              offCtx.imageSmoothingEnabled = false;
-              offCtx.drawImage(img, 0, 0, sampleW, sampleH);
-
-              ctx.fillStyle = "#000000";
-              ctx.fillRect(0, 0, w, h);
-              ctx.imageSmoothingEnabled = false;
-              ctx.drawImage(
-                offscreen,
-                0,
-                0,
-                sampleW,
-                sampleH,
-                offsetX,
-                offsetY,
-                drawW,
-                drawH
-              );
-            }
+      const canvas = canvasRef.current;
+      const img = imgsRef.current[photoIndex];
+      if (canvas && img && p < 1) {
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          const rect = canvas.getBoundingClientRect();
+          const w = Math.max(320, Math.floor(rect.width));
+          const h = Math.max(180, Math.floor(rect.height));
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
           }
-        }
 
-        if (elapsed >= PIXEL_REVEAL_DURATION_MS) {
-          stageStartRef.current = Date.now();
-          setProgress(1);
-          setStage("photo_hold");
-          return;
-        }
-        rafId = requestAnimationFrame(tick);
-      } else if (stage === "photo_hold") {
-        if (elapsed >= PHOTO_HOLD_AFTER_REVEAL_MS) {
-          if (photoIndex + 1 < REVEAL_PHOTOS.length) {
-            transitionTo("revealing", photoIndex + 1);
+          const imgAspect = img.naturalWidth / img.naturalHeight;
+          const boxAspect = w / h;
+          let drawW = w;
+          let drawH = h;
+          let offsetX = 0;
+          let offsetY = 0;
+          if (imgAspect > boxAspect) {
+            drawH = Math.round(w / imgAspect);
+            offsetY = Math.round((h - drawH) / 2);
           } else {
-            transitionTo("video", photoIndex);
+            drawW = Math.round(h * imgAspect);
+            offsetX = Math.round((w - drawW) / 2);
           }
-          return;
+
+          const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+          const sampleW = Math.max(
+            14,
+            Math.round(14 + Math.pow(eased, 2.2) * (drawW - 14))
+          );
+          const sampleH = Math.max(
+            8,
+            Math.round((sampleW / Math.max(1, drawW)) * drawH)
+          );
+
+          const offscreen = document.createElement("canvas");
+          offscreen.width = sampleW;
+          offscreen.height = sampleH;
+          const offCtx = offscreen.getContext("2d");
+
+          if (offCtx) {
+            offCtx.imageSmoothingEnabled = false;
+            offCtx.drawImage(img, 0, 0, sampleW, sampleH);
+
+            ctx.fillStyle = "#000000";
+            ctx.fillRect(0, 0, w, h);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(
+              offscreen,
+              0,
+              0,
+              sampleW,
+              sampleH,
+              offsetX,
+              offsetY,
+              drawW,
+              drawH
+            );
+          }
         }
-        rafId = requestAnimationFrame(tick);
       }
+
+      if (elapsed >= PIXEL_REVEAL_DURATION_MS) {
+        finishReveal();
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [stage, photoIndex, loadedPhotos, transitionTo]);
+    return () => {
+      done = true;
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(safetyTimer);
+    };
+  }, [stage, photoIndex, loadedPhotos]);
+
+  // Dedicated 5s auto-advance timer for photo_hold (never waits for click/tap)
+  useEffect(() => {
+    if (stage !== "photo_hold") return;
+
+    const elapsed = Math.max(0, Date.now() - stageStartRef.current);
+    const remaining = Math.max(0, PHOTO_HOLD_AFTER_REVEAL_MS - elapsed);
+
+    const timer = window.setTimeout(() => {
+      if (photoIndex + 1 < REVEAL_PHOTOS.length) {
+        transitionTo("revealing", photoIndex + 1);
+      } else {
+        transitionTo("video", photoIndex);
+      }
+    }, remaining);
+
+    return () => window.clearTimeout(timer);
+  }, [stage, photoIndex, transitionTo]);
 
   // Auto-play class video when stage switches to 'video' and ensure loop video is preloaded
   useEffect(() => {
