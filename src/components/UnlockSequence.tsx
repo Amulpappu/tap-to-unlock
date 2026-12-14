@@ -41,6 +41,7 @@ export function UnlockSequence({
   const [loadedPhotos, setLoadedPhotos] = useState<Record<number, boolean>>({});
   const [needsUserPlay, setNeedsUserPlay] = useState(false);
   const [videoMutedFallback, setVideoMutedFallback] = useState(false);
+  const [loopMutedFallback, setLoopMutedFallback] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -50,6 +51,8 @@ export function UnlockSequence({
   const fanfareFiredRef = useRef(false);
   const stageStartRef = useRef<number>(Date.now());
   const idleTimerRef = useRef<number | null>(null);
+  const mutedRef = useRef<boolean>(muted);
+  mutedRef.current = muted;
 
   // Auto-hide top-right controls + mouse cursor after 3s of no mouse movement
   const bumpActivity = useCallback(() => {
@@ -82,10 +85,16 @@ export function UnlockSequence({
         if (videoRef.current) {
           videoRef.current.pause();
         }
-        if (loopVideoRef.current) {
-          loopVideoRef.current.muted = true;
-          loopVideoRef.current.loop = true;
-          loopVideoRef.current.play().catch(() => {});
+        const loopVid = loopVideoRef.current;
+        if (loopVid) {
+          loopVid.loop = true;
+          loopVid.muted = mutedRef.current;
+          setLoopMutedFallback(false);
+          loopVid.play().catch(() => {
+            loopVid.muted = true;
+            setLoopMutedFallback(true);
+            loopVid.play().catch(() => {});
+          });
         }
       }
 
@@ -306,15 +315,24 @@ export function UnlockSequence({
     attemptPlay();
   }, [stage, muted]);
 
-  // Guarantee loop video is playing when in tree_loop stage
+  // Guarantee loop video stays synced with mute toggle and never freezes in tree_loop stage
   useEffect(() => {
     if (stage !== "tree_loop") return;
-    if (loopVideoRef.current) {
-      loopVideoRef.current.muted = true;
-      loopVideoRef.current.loop = true;
-      loopVideoRef.current.play().catch(() => {});
+    const loopVid = loopVideoRef.current;
+    if (!loopVid) return;
+
+    loopVid.loop = true;
+    loopVid.muted = muted;
+    if (!muted) {
+      setLoopMutedFallback(false);
     }
-  }, [stage]);
+
+    loopVid.play().catch(() => {
+      loopVid.muted = true;
+      setLoopMutedFallback(true);
+      loopVid.play().catch(() => {});
+    });
+  }, [stage, muted]);
 
   const handleNextStep = () => {
     bumpActivity();
@@ -347,10 +365,24 @@ export function UnlockSequence({
   };
 
   const handleUnmuteVideo = () => {
-    const video = videoRef.current;
     if (muted) {
       onToggleMute();
     }
+    if (stage === "tree_loop") {
+      const loopVid = loopVideoRef.current;
+      if (loopVid) {
+        loopVid.muted = false;
+        setLoopMutedFallback(false);
+        loopVid.play().catch(() => {
+          loopVid.muted = true;
+          setLoopMutedFallback(true);
+          loopVid.play().catch(() => {});
+        });
+      }
+      return;
+    }
+
+    const video = videoRef.current;
     if (video) {
       video.muted = false;
       setVideoMutedFallback(false);
@@ -388,6 +420,28 @@ export function UnlockSequence({
           controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
+        <button
+          type="button"
+          onClick={() => {
+            bumpActivity();
+            onToggleMute();
+          }}
+          aria-label={muted ? "Unmute audio" : "Mute audio"}
+          className="inline-flex items-center gap-1.5 rounded-md border border-white/25 bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white/85 backdrop-blur-sm transition hover:border-[#3fb950] hover:text-[#56d364]"
+        >
+          {muted ? (
+            <>
+              <VolumeX className="h-3.5 w-3.5 text-[#ff7b72]" />
+              <span>Muted</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-3.5 w-3.5 text-[#56d364]" />
+              <span>Sound</span>
+            </>
+          )}
+        </button>
+
         {!isVideoOrLoop && (
           <button
             type="button"
@@ -448,12 +502,12 @@ export function UnlockSequence({
       {/* Stage 3 & 4: Edge-to-edge Videos (object-cover) with instant seamless switch to Tree Loop */}
       {isVideoOrLoop && (
         <div className="relative h-full w-full bg-black">
-          {/* Preloaded & running underneath so switching on "ended" has zero black gap and zero fade */}
+          {/* Preloaded & running muted underneath during class video; unmuted on tree_loop unless mute is on */}
           <video
             ref={loopVideoRef}
             src={TREE_LOOP_VIDEO_URL}
             autoPlay
-            muted
+            muted={stage !== "tree_loop" || muted || loopMutedFallback}
             loop
             playsInline
             preload="auto"
@@ -489,8 +543,9 @@ export function UnlockSequence({
             </div>
           )}
 
-          {/* If class video started muted due to browser autoplay policy */}
-          {stage === "video" && !needsUserPlay && (videoMutedFallback || muted) && (
+          {/* If class video or tree loop started muted due to browser autoplay policy */}
+          {((stage === "video" && !needsUserPlay && (videoMutedFallback || muted)) ||
+            (stage === "tree_loop" && (loopMutedFallback || muted))) && (
             <button
               type="button"
               onClick={handleUnmuteVideo}
