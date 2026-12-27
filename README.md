@@ -1,5 +1,7 @@
 <p align="center"><img src=".github/readme/banner.webp" width="100%" alt="Tap to Unlock: A class Christmas photo that everyone unlocks together"></p>
 
+<p align="center"><a href="https://tap-to-unlock-sigma.vercel.app"><img src=".github/readme/live.webp" width="290" alt="Open the live site"></a></p>
+
 Real-time synchronized group photo pixel-reveal & Christmas class video web app built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Supabase Realtime** for **RATHINAM — B.E. CSE (Cyber Security) - B**.
 
 ## Screens
