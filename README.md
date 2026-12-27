@@ -4,10 +4,18 @@
 
 Real-time synchronized group photo pixel-reveal & Christmas class video web app built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Supabase Realtime** for **RATHINAM — B.E. CSE (Cyber Security) - B**.
 
-## Screens
+<p align="center"><picture><source media="(max-width: 600px)" srcset=".github/readme/short-phone.webp"><img src=".github/readme/short.webp" width="100%" alt="One class photo, hidden until everyone in the room helps to reveal it. The big screen shows a QR code and a hidden photo. Students join on their phones and tap together. The photo unlocks on every screen at the same moment."></picture></p>
+
+<h3><picture><source media="(max-width: 600px)" srcset=".github/readme/title-1-phone.webp"><img src=".github/readme/title-1.webp" width="100%" alt="A look inside"></picture></h3>
+
+<p align="center"><img src=".github/readme/look.webp" width="100%" alt="Tap to Unlock start screen and host screen"></p>
+
+<h3><picture><source media="(max-width: 600px)" srcset=".github/readme/title-2-phone.webp"><img src=".github/readme/title-2.webp" width="100%" alt="Screens"></picture></h3>
 
 - `/host` — Big screen / TV controller with large QR code, short room code, required-phone stepper, **FILL** & **COUNTDOWN** unlock modes, live joined/tapped counters, and Reset button.
 - `/join` — Mobile-first student screen with optional nickname, giant **TAP TO UNLOCK** / **HOLD TO UNLOCK** button, live status, haptic vibration + sound effects, and synced unlock reveal.
+
+<h3><picture><source media="(max-width: 600px)" srcset=".github/readme/title-3-phone.webp"><img src=".github/readme/title-3.webp" width="100%" alt="For developers"></picture></h3>
 
 <details>
 <summary><b>1. Swap Your Group Photo & Video</b></summary>
